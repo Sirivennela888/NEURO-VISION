@@ -36,3 +36,11 @@ dist/
 # OS files
 .DS_Store
 Thumbs.db
+# Frontend environment files
+frontend/.env
+frontend/.env.*
+frontend/node_modules/
+frontend/dist/
+
+# Python temporary files
+*.log
