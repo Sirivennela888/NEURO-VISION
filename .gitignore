@@ -1,0 +1,38 @@
+# Python virtual environments
+.venv/
+.venv-1/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# EEG datasets
+*.edf
+*.mat
+*.fif
+
+# Model checkpoints
+*.pt
+*.pth
+*.keras
+*.joblib
+
+# Generated results
+results/
+outputs/
+
+# Secrets
+.env
+.env.*
+
+# IDE files
+.vscode/
+
+# Node dependencies
+node_modules/
+dist/
+
+# OS files
+.DS_Store
+Thumbs.db
