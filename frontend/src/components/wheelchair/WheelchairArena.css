@@ -77,6 +77,12 @@
   border: 1px solid #fecdd3;
 }
 
+.wc-status-reroute {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
 .wc-telemetry-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
@@ -177,6 +183,23 @@
   box-shadow: 0 6px 16px rgba(190, 18, 60, 0.12);
 }
 
+.wc-reroute-alert {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 251, 235, 0.96);
+  border: 1px solid #fcd34d;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(180, 83, 9, 0.14);
+}
+
 .wc-controls-bar {
   display: flex;
   align-items: center;
@@ -191,7 +214,8 @@
   gap: 8px;
 }
 
-.wc-dir-btn {
+.wc-dir-btn,
+.wc-dir-indicator {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -202,8 +226,15 @@
   color: #463b9e;
   font-size: 13px;
   font-weight: 700;
-  cursor: pointer;
   transition: all 0.2s ease;
+}
+
+.wc-dir-btn {
+  cursor: pointer;
+}
+
+.wc-dir-indicator {
+  opacity: 0.72;
 }
 
 .wc-dir-btn:hover {
@@ -211,7 +242,9 @@
   transform: translateY(-1px);
 }
 
-.wc-dir-btn.is-active {
+.wc-dir-btn.is-active,
+.wc-dir-indicator.is-active {
+  opacity: 1;
   background: linear-gradient(135deg, #8b72ff, #6242e8);
   border-color: #6242e8;
   color: #ffffff;
@@ -224,11 +257,12 @@
   color: #be123c;
 }
 
-.wc-dir-stop:hover {
+.wc-dir-btn.wc-dir-stop:hover {
   background: #ffe4e8;
 }
 
 .wc-dir-stop.is-active {
+  opacity: 1;
   background: linear-gradient(135deg, #f43f5e, #be123c);
   border-color: #be123c;
   color: #ffffff;
@@ -237,7 +271,20 @@
 
 .wc-sim-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.wc-action-warn {
+  border-color: #fda4af;
+  background: #fff1f2;
+  color: #be123c;
+}
+
+.wc-action-reroute {
+  border-color: #c4b5fd;
+  background: #f3f0ff;
+  color: #5b3de0;
 }
 
 .wc-action-btn {

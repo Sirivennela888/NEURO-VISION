@@ -70,6 +70,42 @@
   flex-shrink: 0;
 }
 
+.wc-eeg-top {
+  margin-bottom: 22px;
+}
+
+.wc-epoch-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wc-upload-epoch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 13px;
+  border-radius: 11px;
+  border: 1px solid #d7d4f2;
+  background: #f6f5ff;
+  color: #4d3fb0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.wc-upload-epoch-btn:hover {
+  background: #ebe7ff;
+}
+
+.wc-preset-trial {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #6b6a8c;
+}
+
 .wc-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);

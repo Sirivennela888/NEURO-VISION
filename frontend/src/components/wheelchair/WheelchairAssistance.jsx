@@ -8,8 +8,10 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Upload,
   XCircle,
 } from "lucide-react";
+import EEGSignalMonitor from "./EEGSignalMonitor";
 import WheelchairArena from "./WheelchairArena";
 import { decodeWheelchairCommand, normalizePrediction } from "./commandDecoder";
 import {
@@ -51,7 +53,14 @@ function WheelchairAssistance({
   const [isSimRunning, setIsSimRunning] = useState(true);
   const [isAutoStreaming, setIsAutoStreaming] = useState(false);
   const [manualOverride, setManualOverride] = useState(null);
+  const [safetyBlock, setSafetyBlock] = useState(null);
   const [arenaResetKey, setArenaResetKey] = useState(0);
+  const [selectedTrialMeta, setSelectedTrialMeta] = useState(() => ({
+    trialCode: initialPrediction
+      ? "Uploaded EEG Pipeline"
+      : MOCK_CLASS_PRESETS[6].trialCode,
+    epochMeta: MOCK_CLASS_PRESETS[6].epochMeta,
+  }));
   const [recentRawCommands, setRecentRawCommands] = useState(() => {
     const startPred = createInitialPrediction(initialPrediction);
     const startCmd = DEFAULT_CLASS_TO_COMMAND[startPred.predicted_class] || "STOP";
@@ -101,8 +110,15 @@ function WheelchairAssistance({
     });
   }, [activePrediction, confidenceThreshold, smoothingWindow, recentRawCommands, classToCommand]);
 
-  const activeCommand = manualOverride || decoded.command;
-  const commandSource = manualOverride
+  const isCommandAccepted = safetyBlock
+    ? false
+    : manualOverride
+    ? true
+    : decoded.accepted;
+  const activeCommand = safetyBlock ? "STOP" : manualOverride || decoded.command;
+  const commandSource = safetyBlock
+    ? "Safety Guard"
+    : manualOverride
     ? "Manual Control"
     : externalPrediction
     ? "Live EEG Model"
@@ -113,11 +129,11 @@ function WheelchairAssistance({
   useEffect(() => {
     onCommandChange?.({
       command: activeCommand,
-      accepted: manualOverride ? true : decoded.accepted,
+      accepted: isCommandAccepted,
       predictedClass: activePrediction.predicted_class,
       confidence: activePrediction.confidence,
     });
-  }, [activeCommand, activePrediction, decoded.accepted, manualOverride, onCommandChange]);
+  }, [activeCommand, activePrediction, isCommandAccepted, onCommandChange]);
 
   const pushPrediction = useCallback(
     (rawPreset, sourceLabel = "Mock EEG") => {
@@ -138,7 +154,12 @@ function WheelchairAssistance({
       recentRawRef.current = result.nextRecentRawCommands;
       setRecentRawCommands(result.nextRecentRawCommands);
       setManualOverride(null);
+      setSafetyBlock(null);
       setLocalPrediction(normalized);
+      setSelectedTrialMeta({
+        trialCode: rawPreset.trialCode || sourceLabel,
+        epochMeta: rawPreset.epochMeta || "128 Hz · 4–40 Hz · 4.0s Epoch",
+      });
       setIsSimRunning(true);
 
       setHistory((prev) => [
@@ -174,6 +195,7 @@ function WheelchairAssistance({
   const handleManualCommand = (cmd) => {
     setIsAutoStreaming(false);
     setIsSimRunning(true);
+    setSafetyBlock(null);
     setManualOverride(cmd);
     setHistory((prev) => [
       {
@@ -189,16 +211,81 @@ function WheelchairAssistance({
     ]);
   };
 
+  const handleObstacleEvent = useCallback(({ type, obstacle, turnDir }) => {
+    if (type === "STOP") {
+      setIsAutoStreaming(false);
+      setSafetyBlock({ obstacle });
+      setHistory((prev) => [
+        {
+          id: `obs-stop-${Date.now()}`,
+          time: formatClock(Date.now()),
+          source: "Safety Guard",
+          predictedClass: `Blocked (${obstacle})`,
+          confidence: 100,
+          accepted: false,
+          command: "STOP",
+        },
+        ...prev.slice(0, 11),
+      ]);
+      return;
+    }
+
+    if (type === "REROUTE") {
+      setHistory((prev) => [
+        {
+          id: `obs-reroute-${Date.now()}`,
+          time: formatClock(Date.now()),
+          source: "Smart Reroute",
+          predictedClass: `Avoid ${obstacle}`,
+          confidence: 100,
+          accepted: true,
+          command: turnDir,
+        },
+        ...prev.slice(0, 11),
+      ]);
+    }
+  }, []);
+
   const handleResetAll = () => {
     setIsAutoStreaming(false);
     streamIndexRef.current = 0;
     recentRawRef.current = ["STOP"];
     setRecentRawCommands(["STOP"]);
     setManualOverride(null);
+    setSafetyBlock(null);
     setIsSimRunning(true);
     setArenaResetKey((k) => k + 1);
     const safePreset = createInitialPrediction(null);
     setLocalPrediction(safePreset);
+    setSelectedTrialMeta({
+      trialCode: MOCK_CLASS_PRESETS[6].trialCode,
+      epochMeta: MOCK_CLASS_PRESETS[6].epochMeta,
+    });
+  };
+
+  const handleSampleFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const lower = file.name.toLowerCase();
+    let preset = MOCK_CLASS_PRESETS[3]; // Both Feet default
+    if (lower.includes("left")) preset = MOCK_CLASS_PRESETS[4];
+    else if (lower.includes("right")) preset = MOCK_CLASS_PRESETS[5];
+    else if (lower.includes("tongue") || lower.includes("stop"))
+      preset = MOCK_CLASS_PRESETS[6];
+    else if (lower.includes("noise") || lower.includes("artifact"))
+      preset = MOCK_CLASS_PRESETS[7];
+
+    setIsAutoStreaming(false);
+    pushPrediction(
+      {
+        ...preset,
+        trialCode: `File: ${file.name}`,
+        epochMeta: "Demo Epoch Replay · 128 Hz · 4–40 Hz",
+      },
+      "EEG File"
+    );
+    e.target.value = "";
   };
 
   const activeClassMeta =
@@ -211,22 +298,36 @@ function WheelchairAssistance({
       <header className="wc-module-header">
         <span className="wc-module-eyebrow">
           <Sparkles size={14} />
-          ASSISTIVE MOBILITY SIMULATION
+          EEG MOTOR-IMAGERY ASSISTIVE CONTROL
         </span>
         <h1>Wheelchair Assistance</h1>
         <p>
-          Translate unified 7-class EEG motor-imagery predictions into safe
-          virtual wheelchair navigation commands with confidence filtering.
+          Decode 7-class motor-imagery EEG epochs (C3, Cz, C4) into safe virtual
+          wheelchair commands through confidence filtering and temporal smoothing.
         </p>
 
         <div className="wc-demo-banner">
           <span className="wc-demo-dot" />
           <span>
-            DEMO MODE — Virtual simulation only using mock 7-class EEG data
-            (not connected to physical wheelchair hardware)
+            DEMO MODE — Simulated BCI IV-2a &amp; PhysioNet EEG signals driving
+            a virtual wheelchair (no real hardware control)
           </span>
         </div>
       </header>
+
+      {/* Live EEG Signal Monitor & 4-Stage BCI Pipeline */}
+      <div className="wc-eeg-top">
+        <EEGSignalMonitor
+          predictedClass={activePrediction.predicted_class}
+          confidence={activePrediction.confidence}
+          accepted={decoded.accepted}
+          activeCommand={activeCommand}
+          trialCode={selectedTrialMeta.trialCode}
+          epochMeta={selectedTrialMeta.epochMeta}
+          manualOverride={manualOverride}
+          blockedObstacle={safetyBlock?.obstacle || null}
+        />
+      </div>
 
       {/* Main Layout */}
       <div className="wc-grid">
@@ -240,38 +341,54 @@ function WheelchairAssistance({
             onToggleSim={() => setIsSimRunning((prev) => !prev)}
             onReset={handleResetAll}
             onManualCommand={handleManualCommand}
+            onObstacleEvent={handleObstacleEvent}
           />
 
-          {/* 7-Class Mock EEG Signal Trigger Panel */}
+          {/* 7-Class Mock EEG Trial Epoch Replay */}
           <section className="wc-card">
             <div className="wc-card-head">
               <div>
-                <span className="wc-card-kicker">MOCK 7-CLASS EEG STREAM</span>
-                <h3>Simulate Motor-Imagery Prediction</h3>
+                <span className="wc-card-kicker">
+                  SAVED EEG TRIAL EPOCHS (BCI IV-2A &amp; PHYSIONET)
+                </span>
+                <h3>Feed EEG Motor-Imagery Epoch into Wheelchair</h3>
               </div>
 
-              <button
-                type="button"
-                className={`wc-stream-btn ${isAutoStreaming ? "is-streaming" : ""}`}
-                onClick={() => {
-                  if (!isAutoStreaming) {
-                    const nextIdx =
-                      streamIndexRef.current % MOCK_EEG_STREAM_SEQUENCE.length;
-                    streamIndexRef.current += 1;
-                    pushPrediction(MOCK_EEG_STREAM_SEQUENCE[nextIdx], "Auto Stream");
-                  }
-                  setIsAutoStreaming((prev) => !prev);
-                }}
-              >
-                {isAutoStreaming ? <Square size={14} /> : <Play size={14} />}
-                {isAutoStreaming ? "Stop Auto-Stream" : "Play Demo Sequence"}
-              </button>
+              <div className="wc-epoch-actions">
+                <label className="wc-upload-epoch-btn">
+                  <Upload size={14} />
+                  Load EEG File
+                  <input
+                    type="file"
+                    accept=".edf,.mat,.csv,.fif"
+                    onChange={handleSampleFileUpload}
+                    hidden
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  className={`wc-stream-btn ${isAutoStreaming ? "is-streaming" : ""}`}
+                  onClick={() => {
+                    if (!isAutoStreaming) {
+                      const nextIdx =
+                        streamIndexRef.current % MOCK_EEG_STREAM_SEQUENCE.length;
+                      streamIndexRef.current += 1;
+                      pushPrediction(MOCK_EEG_STREAM_SEQUENCE[nextIdx], "Auto Stream");
+                    }
+                    setIsAutoStreaming((prev) => !prev);
+                  }}
+                >
+                  {isAutoStreaming ? <Square size={14} /> : <Play size={14} />}
+                  {isAutoStreaming ? "Stop EEG Stream" : "Stream EEG Sequence"}
+                </button>
+              </div>
             </div>
 
             <p className="wc-card-desc">
-              Click any of the 7 NeuroVision motor-imagery classes below (or test
-              an uncertain 54% trial) to observe how the confidence decoder drives
-              the wheelchair.
+              Select a recorded 4-second EEG trial epoch (or load a sample
+              .edf/.csv/.mat recording) to observe C3/Cz/C4 signal rhythms,
+              7-class EEG Conformer probabilities, and wheelchair navigation.
             </p>
 
             <div className="wc-preset-grid">
@@ -294,14 +411,15 @@ function WheelchairAssistance({
                     } ${isSelected ? "is-selected" : ""}`}
                     onClick={() => {
                       setIsAutoStreaming(false);
-                      pushPrediction(preset, "Mock Trial");
+                      pushPrediction(preset, "EEG Trial");
                     }}
                   >
                     <div className="wc-preset-top">
                       <strong>{preset.label}</strong>
                       <span>{preset.confidence}%</span>
                     </div>
-                    <small>{mappedCmd}</small>
+                    <span className="wc-preset-trial">{preset.trialCode}</span>
+                    <small>Decoded: {mappedCmd}</small>
                   </button>
                 );
               })}
@@ -321,10 +439,10 @@ function WheelchairAssistance({
 
               <span
                 className={`wc-accept-badge ${
-                  manualOverride || decoded.accepted ? "is-accepted" : "is-rejected"
+                  isCommandAccepted ? "is-accepted" : "is-rejected"
                 }`}
               >
-                {manualOverride || decoded.accepted ? (
+                {isCommandAccepted ? (
                   <>
                     <CheckCircle2 size={14} /> ACCEPTED
                   </>
@@ -369,7 +487,9 @@ function WheelchairAssistance({
             <div className="wc-decoder-note">
               <Activity size={15} />
               <span>
-                {manualOverride
+                {safetyBlock
+                  ? `Obstacle Safety Guard: ${safetyBlock.obstacle} blocked FORWARD — halted safely to STOP.`
+                  : manualOverride
                   ? `Manual directional override active: executing ${manualOverride}.`
                   : decoded.reason}
               </span>

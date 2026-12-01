@@ -62,12 +62,90 @@ export const DEFAULT_CLASS_TO_COMMAND = {
   "Both Fists": "STOP",
 };
 
+export const DEFAULT_CORTEX_PROFILES = {
+  "Left Fist": {
+    c3: 0.88,
+    cz: 0.82,
+    c4: 0.34,
+    activeNode: "C4",
+    activeRegion: "C4 · Right Motor Cortex (Contralateral ERD)",
+    bandNote: "Mu/Beta power drop on right sensorimotor cortex",
+    noisy: false,
+  },
+  "Left Hand": {
+    c3: 0.86,
+    cz: 0.8,
+    c4: 0.32,
+    activeNode: "C4",
+    activeRegion: "C4 · Right Motor Cortex (Contralateral ERD)",
+    bandNote: "8–30 Hz desynchronization over C4 electrode",
+    noisy: false,
+  },
+  "Right Fist": {
+    c3: 0.32,
+    cz: 0.84,
+    c4: 0.89,
+    activeNode: "C3",
+    activeRegion: "C3 · Left Motor Cortex (Contralateral ERD)",
+    bandNote: "Mu/Beta power drop on left sensorimotor cortex",
+    noisy: false,
+  },
+  "Right Hand": {
+    c3: 0.34,
+    cz: 0.82,
+    c4: 0.87,
+    activeNode: "C3",
+    activeRegion: "C3 · Left Motor Cortex (Contralateral ERD)",
+    bandNote: "8–30 Hz desynchronization over C3 electrode",
+    noisy: false,
+  },
+  "Both Feet": {
+    c3: 0.85,
+    cz: 0.34,
+    c4: 0.85,
+    activeNode: "Cz",
+    activeRegion: "Cz · Midline Foot Area (Central ERD)",
+    bandNote: "Central vertex (Cz) activation for bilateral feet imagery",
+    noisy: false,
+  },
+  "Both Fists": {
+    c3: 0.42,
+    cz: 0.78,
+    c4: 0.42,
+    activeNode: "C3+C4",
+    activeRegion: "C3 & C4 · Bilateral Hand Cortex",
+    bandNote: "Symmetric bilateral sensorimotor suppression",
+    noisy: false,
+  },
+  Tongue: {
+    c3: 0.82,
+    cz: 0.79,
+    c4: 0.82,
+    activeNode: "Tongue",
+    activeRegion: "Resting / Tongue Motor Cue (Neutral Safe State)",
+    bandNote: "Stable baseline Mu rhythm — commands wheelchair STOP",
+    noisy: false,
+  },
+  Uncertain: {
+    c3: 0.96,
+    cz: 0.94,
+    c4: 0.95,
+    activeNode: "Noise",
+    activeRegion: "Artifact / Low-SNR Epoch (Uncertain)",
+    bandNote: "EMG / blink interference — safety gate forces STOP",
+    noisy: true,
+  },
+};
+
 export const MOCK_CLASS_PRESETS = [
   {
     id: "left-fist",
     label: "Left Fist",
+    trialCode: "PhysioNet S001 · Run 04",
+    epochMeta: "128 Hz · 4–40 Hz · 4.0s Epoch",
     predicted_class: "Left Fist",
     confidence: 87,
+    cortexProfile: DEFAULT_CORTEX_PROFILES["Left Fist"],
     probabilities: {
       "Left Fist": 87,
       "Right Fist": 3,
@@ -81,8 +159,11 @@ export const MOCK_CLASS_PRESETS = [
   {
     id: "right-fist",
     label: "Right Fist",
+    trialCode: "PhysioNet S002 · Run 04",
+    epochMeta: "128 Hz · 4–40 Hz · 4.0s Epoch",
     predicted_class: "Right Fist",
     confidence: 91,
+    cortexProfile: DEFAULT_CORTEX_PROFILES["Right Fist"],
     probabilities: {
       "Left Fist": 2,
       "Right Fist": 91,
@@ -96,8 +177,11 @@ export const MOCK_CLASS_PRESETS = [
   {
     id: "both-fists",
     label: "Both Fists",
+    trialCode: "PhysioNet S004 · Run 06",
+    epochMeta: "128 Hz · 4–40 Hz · 4.0s Epoch",
     predicted_class: "Both Fists",
     confidence: 89,
+    cortexProfile: DEFAULT_CORTEX_PROFILES["Both Fists"],
     probabilities: {
       "Left Fist": 3,
       "Right Fist": 3,
@@ -111,8 +195,11 @@ export const MOCK_CLASS_PRESETS = [
   {
     id: "both-feet",
     label: "Both Feet",
+    trialCode: "BCI IV-2a A01 · Trial 12",
+    epochMeta: "22 ch · 128 Hz · 4–40 Hz · 512 pts",
     predicted_class: "Both Feet",
     confidence: 88,
+    cortexProfile: DEFAULT_CORTEX_PROFILES["Both Feet"],
     probabilities: {
       "Left Fist": 2,
       "Right Fist": 2,
@@ -126,8 +213,11 @@ export const MOCK_CLASS_PRESETS = [
   {
     id: "left-hand",
     label: "Left Hand",
+    trialCode: "BCI IV-2a A03 · Trial 07",
+    epochMeta: "22 ch · 128 Hz · 4–40 Hz · 512 pts",
     predicted_class: "Left Hand",
     confidence: 86,
+    cortexProfile: DEFAULT_CORTEX_PROFILES["Left Hand"],
     probabilities: {
       "Left Fist": 5,
       "Right Fist": 2,
@@ -141,8 +231,11 @@ export const MOCK_CLASS_PRESETS = [
   {
     id: "right-hand",
     label: "Right Hand",
+    trialCode: "BCI IV-2a A03 · Trial 19",
+    epochMeta: "22 ch · 128 Hz · 4–40 Hz · 512 pts",
     predicted_class: "Right Hand",
     confidence: 85,
+    cortexProfile: DEFAULT_CORTEX_PROFILES["Right Hand"],
     probabilities: {
       "Left Fist": 2,
       "Right Fist": 5,
@@ -156,8 +249,11 @@ export const MOCK_CLASS_PRESETS = [
   {
     id: "tongue",
     label: "Tongue",
+    trialCode: "BCI IV-2a A01 · Trial 24",
+    epochMeta: "22 ch · 128 Hz · 4–40 Hz · 512 pts",
     predicted_class: "Tongue",
     confidence: 90,
+    cortexProfile: DEFAULT_CORTEX_PROFILES.Tongue,
     probabilities: {
       "Left Fist": 1,
       "Right Fist": 2,
@@ -170,9 +266,12 @@ export const MOCK_CLASS_PRESETS = [
   },
   {
     id: "uncertain",
-    label: "Uncertain Trial (54%)",
+    label: "Artifact / Uncertain (54%)",
+    trialCode: "Noisy Epoch · EOG Blink",
+    epochMeta: "Low SNR · Confidence < 75%",
     predicted_class: "Both Feet",
     confidence: 54,
+    cortexProfile: DEFAULT_CORTEX_PROFILES.Uncertain,
     probabilities: {
       "Left Fist": 14,
       "Right Fist": 11,

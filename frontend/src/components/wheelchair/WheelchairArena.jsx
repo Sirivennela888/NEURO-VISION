@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Route,
   ShieldAlert,
 } from "lucide-react";
 import "./WheelchairArena.css";
@@ -37,14 +38,15 @@ const TARGET_ZONE = {
   height: 62,
 };
 
-function clampToArenaAndObstacles(nextX, nextY) {
+function clampToArenaAndObstacles(nextX, nextY, extraMargin = 0) {
+  const margin = WHEELCHAIR_RADIUS + extraMargin;
   let clampedX = Math.max(
-    WHEELCHAIR_RADIUS + 10,
-    Math.min(ARENA_WIDTH - WHEELCHAIR_RADIUS - 10, nextX)
+    margin + 10,
+    Math.min(ARENA_WIDTH - margin - 10, nextX)
   );
   let clampedY = Math.max(
-    WHEELCHAIR_RADIUS + 10,
-    Math.min(ARENA_HEIGHT - WHEELCHAIR_RADIUS - 10, nextY)
+    margin + 10,
+    Math.min(ARENA_HEIGHT - margin - 10, nextY)
   );
 
   let hitObstacle =
@@ -57,16 +59,63 @@ function clampToArenaAndObstacles(nextX, nextY) {
     const dy = clampedY - closestY;
     const distSq = dx * dx + dy * dy;
 
-    if (distSq < WHEELCHAIR_RADIUS * WHEELCHAIR_RADIUS) {
+    if (distSq < margin * margin) {
       hitObstacle = obs.label;
       const dist = Math.sqrt(distSq) || 0.001;
-      const overlap = WHEELCHAIR_RADIUS - dist;
+      const overlap = margin - dist;
       clampedX += (dx / dist) * overlap;
       clampedY += (dy / dist) * overlap;
     }
   }
 
   return { x: clampedX, y: clampedY, hitObstacle };
+}
+
+function probeForwardClearance(x, y, angleDeg, distance = 28) {
+  const rad = (angleDeg * Math.PI) / 180;
+  for (let d = 8; d <= distance; d += 6) {
+    const px = x + Math.cos(rad) * d;
+    const py = y + Math.sin(rad) * d;
+    const check = clampToArenaAndObstacles(px, py, 2);
+    if (check.hitObstacle) {
+      return { clear: false, blockedBy: check.hitObstacle };
+    }
+  }
+  return { clear: true, blockedBy: null };
+}
+
+function chooseAlternateDetour(x, y, currentAngle) {
+  const targetCenterX = TARGET_ZONE.x + TARGET_ZONE.width / 2;
+  const targetCenterY = TARGET_ZONE.y + TARGET_ZONE.height / 2;
+  const candidateOffsets = [-55, 55, -85, 85, -115, 115];
+
+  let bestOption = null;
+
+  for (const offset of candidateOffsets) {
+    const testAngle = currentAngle + offset;
+    const shortProbe = probeForwardClearance(x, y, testAngle, 48);
+    if (!shortProbe.clear) continue;
+
+    const longProbe = probeForwardClearance(x, y, testAngle, 86);
+    const rad = (testAngle * Math.PI) / 180;
+    const lookX = x + Math.cos(rad) * 56;
+    const lookY = y + Math.sin(rad) * 56;
+    const distToGoal = Math.hypot(targetCenterX - lookX, targetCenterY - lookY);
+
+    // Prefer long clear corridors, smaller deviations, and progress toward Docking Zone
+    const score =
+      (longProbe.clear ? 220 : 0) - Math.abs(offset) * 0.8 - distToGoal * 0.25;
+
+    if (!bestOption || score > bestOption.score) {
+      bestOption = {
+        turnDir: offset < 0 ? "LEFT" : "RIGHT",
+        minTurn: Math.max(42, Math.abs(offset) * 0.75),
+        score,
+      };
+    }
+  }
+
+  return bestOption;
 }
 
 function isInsideZone(x, y, zone) {
@@ -90,16 +139,31 @@ function WheelchairArena({
   onToggleSim,
   onReset,
   onManualCommand,
+  onObstacleEvent,
 }) {
   const [pose, setPose] = useState(INITIAL_POSE);
   const [trail, setTrail] = useState([{ x: INITIAL_POSE.x, y: INITIAL_POSE.y }]);
   const [obstacleWarning, setObstacleWarning] = useState(null);
+  const [showManualOverride, setShowManualOverride] = useState(false);
+  const [autoAvoid, setAutoAvoid] = useState(true);
+  const [avoidanceBanner, setAvoidanceBanner] = useState(null);
 
   const poseRef = useRef(INITIAL_POSE);
+  const avoidanceRef = useRef(null);
+  const onObstacleEventRef = useRef(onObstacleEvent);
+
+  useEffect(() => {
+    onObstacleEventRef.current = onObstacleEvent;
+  }, [onObstacleEvent]);
 
   useEffect(() => {
     if (!isSimRunning || activeCommand === "STOP") {
+      avoidanceRef.current = null;
       return undefined;
+    }
+
+    if (activeCommand !== "FORWARD") {
+      avoidanceRef.current = null;
     }
 
     let animationId = 0;
@@ -117,20 +181,182 @@ function WheelchairArena({
       let hit = null;
 
       if (activeCommand === "FORWARD") {
-        const speedPxPerSec = 78;
-        const rad = (current.angle * Math.PI) / 180;
-        const candidateX = current.x + Math.cos(rad) * speedPxPerSec * dt;
-        const candidateY = current.y + Math.sin(rad) * speedPxPerSec * dt;
-        const resolved = clampToArenaAndObstacles(candidateX, candidateY);
-        nextX = resolved.x;
-        nextY = resolved.y;
-        hit = resolved.hitObstacle;
+        // 1. If currently executing an alternate detour around an obstacle
+        if (avoidanceRef.current) {
+          const av = avoidanceRef.current;
+
+          if (av.phase === "TURN") {
+            const turnStep = 96 * dt;
+            nextAngle =
+              av.turnDir === "LEFT"
+                ? current.angle - turnStep
+                : current.angle + turnStep;
+            av.turnedDeg += turnStep;
+
+            const aheadCheck = probeForwardClearance(
+              current.x,
+              current.y,
+              nextAngle,
+              46
+            );
+
+            if (av.turnedDeg >= av.minTurn && aheadCheck.clear) {
+              av.phase = "BYPASS";
+              av.forwardDist = 0;
+              setAvoidanceBanner({
+                mode: "BYPASS",
+                command: "FORWARD",
+                message: `Clear path found — bypassing ${av.obstacle}`,
+              });
+            } else if (av.turnedDeg >= 145) {
+              // Cornered on all sides: stop command safely
+              avoidanceRef.current = null;
+              setAvoidanceBanner(null);
+              setObstacleWarning(av.obstacle);
+              onObstacleEventRef.current?.({
+                type: "STOP",
+                obstacle: av.obstacle,
+              });
+              return;
+            }
+          } else if (av.phase === "BYPASS") {
+            const speedPxPerSec = 78;
+            const rad = (current.angle * Math.PI) / 180;
+            const aheadBypass = probeForwardClearance(
+              current.x,
+              current.y,
+              current.angle,
+              24
+            );
+
+            if (!aheadBypass.clear) {
+              // Another obstacle encountered during bypass
+              const newDetour = chooseAlternateDetour(
+                current.x,
+                current.y,
+                current.angle
+              );
+              if (newDetour) {
+                avoidanceRef.current = {
+                  phase: "TURN",
+                  turnDir: newDetour.turnDir,
+                  minTurn: newDetour.minTurn,
+                  obstacle: aheadBypass.blockedBy,
+                  turnedDeg: 0,
+                  forwardDist: 0,
+                };
+                setAvoidanceBanner({
+                  mode: "TURN",
+                  command: newDetour.turnDir,
+                  message: `Blocked by ${aheadBypass.blockedBy} — rerouting ${newDetour.turnDir}`,
+                });
+              } else {
+                avoidanceRef.current = null;
+                setAvoidanceBanner(null);
+                setObstacleWarning(aheadBypass.blockedBy);
+                onObstacleEventRef.current?.({
+                  type: "STOP",
+                  obstacle: aheadBypass.blockedBy,
+                });
+                return;
+              }
+            } else {
+              const candidateX = current.x + Math.cos(rad) * speedPxPerSec * dt;
+              const candidateY = current.y + Math.sin(rad) * speedPxPerSec * dt;
+              const resolved = clampToArenaAndObstacles(candidateX, candidateY);
+              nextX = resolved.x;
+              nextY = resolved.y;
+              av.forwardDist += Math.hypot(nextX - current.x, nextY - current.y);
+
+              if (av.forwardDist >= 56) {
+                avoidanceRef.current = null;
+                setAvoidanceBanner(null);
+              }
+            }
+          }
+        } else {
+          // 2. Normal FORWARD motion: proactively check clearance ahead first
+          const forwardCheck = probeForwardClearance(
+            current.x,
+            current.y,
+            current.angle,
+            26
+          );
+
+          if (!forwardCheck.clear) {
+            hit = forwardCheck.blockedBy;
+
+            if (autoAvoid) {
+              const detour = chooseAlternateDetour(
+                current.x,
+                current.y,
+                current.angle
+              );
+
+              if (detour) {
+                avoidanceRef.current = {
+                  phase: "TURN",
+                  turnDir: detour.turnDir,
+                  minTurn: detour.minTurn,
+                  obstacle: forwardCheck.blockedBy,
+                  turnedDeg: 0,
+                  forwardDist: 0,
+                };
+                setAvoidanceBanner({
+                  mode: "TURN",
+                  command: detour.turnDir,
+                  message: `Stopped FORWARD at ${forwardCheck.blockedBy} — rerouting ${detour.turnDir}`,
+                });
+                onObstacleEventRef.current?.({
+                  type: "REROUTE",
+                  obstacle: forwardCheck.blockedBy,
+                  turnDir: detour.turnDir,
+                });
+              } else {
+                setObstacleWarning(forwardCheck.blockedBy);
+                onObstacleEventRef.current?.({
+                  type: "STOP",
+                  obstacle: forwardCheck.blockedBy,
+                });
+                return;
+              }
+            } else {
+              // Smart reroute disabled: halt FORWARD command immediately
+              setObstacleWarning(forwardCheck.blockedBy);
+              onObstacleEventRef.current?.({
+                type: "STOP",
+                obstacle: forwardCheck.blockedBy,
+              });
+              return;
+            }
+          } else {
+            const speedPxPerSec = 78;
+            const rad = (current.angle * Math.PI) / 180;
+            const candidateX = current.x + Math.cos(rad) * speedPxPerSec * dt;
+            const candidateY = current.y + Math.sin(rad) * speedPxPerSec * dt;
+            const resolved = clampToArenaAndObstacles(candidateX, candidateY);
+            nextX = resolved.x;
+            nextY = resolved.y;
+
+            if (resolved.hitObstacle) {
+              setObstacleWarning(resolved.hitObstacle);
+              onObstacleEventRef.current?.({
+                type: "STOP",
+                obstacle: resolved.hitObstacle,
+              });
+              return;
+            }
+            setAvoidanceBanner(null);
+          }
+        }
       } else if (activeCommand === "LEFT") {
         const turnDegPerSec = 82;
         nextAngle = current.angle - turnDegPerSec * dt;
+        setAvoidanceBanner(null);
       } else if (activeCommand === "RIGHT") {
         const turnDegPerSec = 82;
         nextAngle = current.angle + turnDegPerSec * dt;
+        setAvoidanceBanner(null);
       }
 
       const movedDist = Math.hypot(nextX - current.x, nextY - current.y);
@@ -150,36 +376,52 @@ function WheelchairArena({
 
     animationId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(animationId);
-  }, [activeCommand, isSimRunning]);
+  }, [activeCommand, autoAvoid, isSimRunning]);
 
-  const effectiveCommand = isSimRunning ? activeCommand : "STOP";
+  const activeAvoidanceBanner =
+    isSimRunning && activeCommand === "FORWARD" ? avoidanceBanner : null;
+
+  const effectiveCommand = !isSimRunning
+    ? "STOP"
+    : activeAvoidanceBanner?.command || activeCommand;
   const inDockingZone = isInsideZone(pose.x, pose.y, TARGET_ZONE);
   const headingDeg = normalizeHeading(pose.angle);
 
-  const statusMeta = {
-    FORWARD: {
-      label: "MOVING FORWARD",
-      speed: "0.85 m/s",
-      tone: "forward",
-    },
-    LEFT: {
-      label: "TURNING LEFT",
-      speed: "0.40 rad/s",
-      tone: "turn",
-    },
-    RIGHT: {
-      label: "TURNING RIGHT",
-      speed: "0.40 rad/s",
-      tone: "turn",
-    },
-    STOP: {
-      label: isSimRunning ? "STOPPED (SAFE NEUTRAL)" : "SIMULATION PAUSED",
-      speed: "0.00 m/s",
-      tone: "stop",
-    },
-  }[effectiveCommand];
+  const statusMeta = activeAvoidanceBanner
+    ? {
+        label:
+          activeAvoidanceBanner.mode === "TURN"
+            ? `REROUTING ${activeAvoidanceBanner.command}`
+            : "BYPASSING OBSTACLE",
+        speed: activeAvoidanceBanner.mode === "TURN" ? "0.45 rad/s" : "0.85 m/s",
+        tone: "reroute",
+      }
+    : {
+        FORWARD: {
+          label: "MOVING FORWARD",
+          speed: "0.85 m/s",
+          tone: "forward",
+        },
+        LEFT: {
+          label: "TURNING LEFT",
+          speed: "0.40 rad/s",
+          tone: "turn",
+        },
+        RIGHT: {
+          label: "TURNING RIGHT",
+          speed: "0.40 rad/s",
+          tone: "turn",
+        },
+        STOP: {
+          label: isSimRunning ? "STOPPED (SAFE NEUTRAL)" : "SIMULATION PAUSED",
+          speed: "0.00 m/s",
+          tone: "stop",
+        },
+      }[effectiveCommand];
 
-  const trailPoints = trail.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+  const trailPoints = trail
+    .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+    .join(" ");
 
   return (
     <div className="wc-arena-card">
@@ -224,7 +466,7 @@ function WheelchairArena({
         </div>
         <div className="wc-telemetry-item">
           <span className="wc-telemetry-label">Input Source</span>
-          <strong>{commandSource}</strong>
+          <strong>{activeAvoidanceBanner ? "Smart Detour" : commandSource}</strong>
         </div>
       </div>
 
@@ -294,7 +536,11 @@ function WheelchairArena({
               width={TARGET_ZONE.width}
               height={TARGET_ZONE.height}
               rx="12"
-              fill={inDockingZone ? "rgba(16, 185, 129, 0.22)" : "rgba(124, 58, 237, 0.08)"}
+              fill={
+                inDockingZone
+                  ? "rgba(16, 185, 129, 0.22)"
+                  : "rgba(124, 58, 237, 0.08)"
+              }
               stroke={inDockingZone ? "#10b981" : "#8b5cf6"}
               strokeWidth="2"
               strokeDasharray="6 4"
@@ -360,11 +606,25 @@ function WheelchairArena({
 
           {/* Top-down Virtual Wheelchair */}
           <g transform={`translate(${pose.x}, ${pose.y}) rotate(${pose.angle})`}>
-            {/* Forward Guidance Cone */}
+            {/* Forward Guidance & Proximity Sensor Cone */}
             <polygon
               points="16,-12 72,-28 72,28 16,12"
               fill="url(#wc-beam)"
               opacity={effectiveCommand === "FORWARD" ? 0.95 : 0.4}
+            />
+            <path
+              d="M 28 -18 Q 36 0 28 18"
+              fill="none"
+              stroke={
+                obstacleWarning
+                  ? "#e11d48"
+                  : activeAvoidanceBanner
+                  ? "#d97706"
+                  : "#6366f1"
+              }
+              strokeWidth="2"
+              strokeDasharray="3 3"
+              opacity="0.8"
             />
 
             {/* Status Aura */}
@@ -373,7 +633,9 @@ function WheelchairArena({
               cy="0"
               r="25"
               fill={
-                effectiveCommand === "STOP"
+                activeAvoidanceBanner
+                  ? "rgba(245, 158, 11, 0.18)"
+                  : effectiveCommand === "STOP"
                   ? "rgba(244, 63, 94, 0.14)"
                   : effectiveCommand === "FORWARD"
                   ? "rgba(16, 185, 129, 0.16)"
@@ -381,23 +643,9 @@ function WheelchairArena({
               }
             />
 
-            {/* Left & Right Main Drive Wheels (top/bottom in local +X facing frame) */}
-            <rect
-              x="-13"
-              y="-20"
-              width="24"
-              height="6"
-              rx="3"
-              fill="#272946"
-            />
-            <rect
-              x="-13"
-              y="14"
-              width="24"
-              height="6"
-              rx="3"
-              fill="#272946"
-            />
+            {/* Left & Right Main Drive Wheels */}
+            <rect x="-13" y="-20" width="24" height="6" rx="3" fill="#272946" />
+            <rect x="-13" y="14" width="24" height="6" rx="3" fill="#272946" />
 
             {/* Front Caster Wheels */}
             <circle cx="14" cy="-11" r="3.2" fill="#4f46e5" />
@@ -416,73 +664,106 @@ function WheelchairArena({
             />
 
             {/* Backrest */}
-            <rect
-              x="-15"
-              y="-12"
-              width="6"
-              height="24"
-              rx="3"
-              fill="#312e81"
-            />
+            <rect x="-15" y="-12" width="6" height="24" rx="3" fill="#312e81" />
 
             {/* Armrests */}
             <rect x="-8" y="-15" width="16" height="3.5" rx="1.5" fill="#c4b5fd" />
             <rect x="-8" y="11.5" width="16" height="3.5" rx="1.5" fill="#c4b5fd" />
 
             {/* Forward Heading Indicator */}
-            <polygon
-              points="14,0 5,-6 5,6"
-              fill="#ffffff"
-            />
+            <polygon points="14,0 5,-6 5,6" fill="#ffffff" />
           </g>
         </svg>
 
-        {obstacleWarning && (
+        {activeAvoidanceBanner && (
+          <div className="wc-reroute-alert">
+            <Route size={16} />
+            <span>{activeAvoidanceBanner.message}</span>
+          </div>
+        )}
+
+        {!activeAvoidanceBanner && obstacleWarning && (
           <div className="wc-obstacle-alert">
             <ShieldAlert size={16} />
-            <span>Safety Guard: Contact with {obstacleWarning}</span>
+            <span>
+              Blocked by {obstacleWarning} — FORWARD command halted (STOP)
+            </span>
           </div>
         )}
       </div>
 
-      {/* Directional Controls & Sim Actions */}
+      {/* EEG-Driven Directional Indicators + Sim Actions */}
       <div className="wc-controls-bar">
-        <div className="wc-dpad" role="group" aria-label="Wheelchair directional controls">
-          <button
-            type="button"
-            className={`wc-dir-btn ${effectiveCommand === "LEFT" ? "is-active" : ""}`}
-            onClick={() => onManualCommand?.("LEFT")}
-          >
-            <ArrowLeft size={16} />
-            LEFT
-          </button>
-          <button
-            type="button"
-            className={`wc-dir-btn ${effectiveCommand === "FORWARD" ? "is-active" : ""}`}
-            onClick={() => onManualCommand?.("FORWARD")}
-          >
-            <ArrowUp size={16} />
-            FORWARD
-          </button>
-          <button
-            type="button"
-            className={`wc-dir-btn ${effectiveCommand === "RIGHT" ? "is-active" : ""}`}
-            onClick={() => onManualCommand?.("RIGHT")}
-          >
-            <ArrowRight size={16} />
-            RIGHT
-          </button>
-          <button
-            type="button"
-            className={`wc-dir-btn wc-dir-stop ${effectiveCommand === "STOP" ? "is-active" : ""}`}
-            onClick={() => onManualCommand?.("STOP")}
-          >
-            <OctagonX size={16} />
-            STOP
-          </button>
+        <div
+          className="wc-dpad"
+          role="group"
+          aria-label="Wheelchair directional command status"
+        >
+          {[
+            { cmd: "LEFT", Icon: ArrowLeft },
+            { cmd: "FORWARD", Icon: ArrowUp },
+            { cmd: "RIGHT", Icon: ArrowRight },
+            { cmd: "STOP", Icon: OctagonX, isStop: true },
+          ].map(({ cmd, Icon, isStop }) => {
+            const isActive = effectiveCommand === cmd;
+            if (showManualOverride) {
+              return (
+                <button
+                  key={cmd}
+                  type="button"
+                  className={`wc-dir-btn ${isStop ? "wc-dir-stop" : ""} ${
+                    isActive ? "is-active" : ""
+                  }`}
+                  onClick={() => {
+                    avoidanceRef.current = null;
+                    setAvoidanceBanner(null);
+                    setObstacleWarning(null);
+                    onManualCommand?.(cmd);
+                  }}
+                >
+                  <Icon size={16} />
+                  {cmd}
+                </button>
+              );
+            }
+            return (
+              <div
+                key={cmd}
+                className={`wc-dir-indicator ${isStop ? "wc-dir-stop" : ""} ${
+                  isActive ? "is-active" : ""
+                }`}
+              >
+                <Icon size={16} />
+                {cmd}
+              </div>
+            );
+          })}
         </div>
 
         <div className="wc-sim-actions">
+          <button
+            type="button"
+            className={`wc-action-btn ${autoAvoid ? "wc-action-reroute" : ""}`}
+            onClick={() => {
+              avoidanceRef.current = null;
+              setAvoidanceBanner(null);
+              setAutoAvoid((prev) => !prev);
+            }}
+            title="Automatically stop blocked FORWARD and steer around obstacles"
+          >
+            <Route size={15} />
+            Smart Reroute: {autoAvoid ? "ON" : "OFF"}
+          </button>
+
+          <button
+            type="button"
+            className={`wc-action-btn ${showManualOverride ? "wc-action-warn" : ""}`}
+            onClick={() => setShowManualOverride((prev) => !prev)}
+            title="Toggle manual directional override for simulator testing"
+          >
+            {showManualOverride ? "Lock to EEG Only" : "Manual Override"}
+          </button>
+
           <button
             type="button"
             className="wc-action-btn wc-action-primary"
@@ -496,10 +777,12 @@ function WheelchairArena({
             type="button"
             className="wc-action-btn"
             onClick={() => {
+              avoidanceRef.current = null;
               poseRef.current = INITIAL_POSE;
               setPose(INITIAL_POSE);
               setTrail([{ x: INITIAL_POSE.x, y: INITIAL_POSE.y }]);
               setObstacleWarning(null);
+              setAvoidanceBanner(null);
               onReset?.();
             }}
           >
