@@ -1,5 +1,7 @@
 """Model status and EEG prediction routes."""
 
+import gc
+
 import numpy as np
 from fastapi import APIRouter, File, Request, UploadFile
 
@@ -115,5 +117,9 @@ async def predict_eeg_file(
         response = response.model_copy(
             update={"history_id": history_id, "created_at": created_at}
         )
+
+    if settings.low_memory_mode:
+        del extracted
+        gc.collect()
 
     return response

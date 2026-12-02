@@ -211,7 +211,17 @@ To download real PhysioNet EDF test files anywhere using MNE:
 
 ---
 
-## 9. Automated Verification Commands
+## 9. Render Free Deployment (`512 MB` RAM)
+
+[`render.yaml`](render.yaml) configures a single-worker CPU-only backend deployment for Render Free:
+- **Root Directory:** `.` | **Python:** `3.12.10` | **Workers:** `--workers 1` (`WEB_CONCURRENCY=1`, `TORCH_NUM_THREADS=1`)
+- **CPU-Only PyTorch Build:** Installs `torch` from `https://download.pytorch.org/whl/cpu` + [`backend/requirements-render.txt`](backend/requirements-render.txt) (no CUDA libraries).
+- **Safe Upload Caps:** `MAX_UPLOAD_MB=10` and `MAX_MAT_UPLOAD_MB=8` keep single-trial `.csv` and PhysioNet `.edf` recordings (`~2.44 MB`) working while rejecting heavy `40+ MB` multi-trial `.mat` files cleanly with HTTP `413` before hitting 512 MB RAM limits.
+- **Ephemeral SQLite Limitation:** Render Free instances reset `/tmp` and container local storage whenever the service sleeps after inactivity or redeploys; persisted prediction history works within an active session but requires persistent disk or an external DB for long-term cloud retention.
+
+---
+
+## 10. Automated Verification Commands
 
 ```powershell
 # Backend test suite (runs FastAPI TestClient across checkpoint, EDF extraction, preprocessing, and SQLite history)

@@ -54,9 +54,18 @@ class Settings(BaseSettings):
     bandpass_high_hz: float = 40.0
 
     max_upload_mb: int = 64
+    max_mat_upload_mb: int = 64
+    low_memory_mode: bool = False
+    torch_num_threads: int = 1
     allowed_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
     )
+
+    def effective_upload_limit_mb(self, extension: str) -> int:
+        """Return max allowed upload size in MB for a given EEG extension."""
+        if extension.lower() == ".mat":
+            return min(int(self.max_upload_mb), int(self.max_mat_upload_mb))
+        return int(self.max_upload_mb)
 
     def resolved_model_path(self) -> Path:
         """Resolve MODEL_PATH relative to the repository root when not absolute."""
