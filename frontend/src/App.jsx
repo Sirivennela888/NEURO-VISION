@@ -10,6 +10,7 @@ import Avatar from "./pages/Avatar";
 import Voice from "./pages/Voice";
 import Wheelchair from "./pages/Wheelchair";
 import Visual from "./pages/Visual";
+import PredictionDashboard from "./pages/PredictionDashboard";
 
 function App() {
   return (
@@ -24,6 +25,7 @@ function App() {
         <Route path="/upload/:feature" element={<EEGUpload />} />
 
         <Route path="/results" element={<Results />} />
+        <Route path="/prediction-dashboard" element={<PredictionDashboard />} />
         <Route path="/avatar" element={<Avatar />} />
         <Route path="/voice" element={<Voice />} />
         <Route path="/wheelchair" element={<Wheelchair />} />

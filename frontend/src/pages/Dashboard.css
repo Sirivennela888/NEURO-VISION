@@ -206,6 +206,29 @@
   box-shadow: 0 0 12px #a68aff;
 }
 
+.engine-actions {
+  margin-top: 16px;
+}
+
+.engine-dashboard-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+  color: #ffffff;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.engine-dashboard-link:hover {
+  transform: translateY(-1px);
+}
+
 /* FEATURE SECTION */
 
 .section-title {
