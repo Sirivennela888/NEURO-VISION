@@ -8,7 +8,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
-  Upload,
   XCircle,
 } from "lucide-react";
 import EEGSignalMonitor from "./EEGSignalMonitor";
@@ -32,10 +31,10 @@ function formatClock(ts) {
 }
 
 function createInitialPrediction(initialPrediction) {
-  return (
-    normalizePrediction(initialPrediction) ||
-    normalizePrediction(MOCK_CLASS_PRESETS[6]) // Safe initial state: Tongue -> STOP
-  );
+  if (initialPrediction) {
+    return normalizePrediction(initialPrediction);
+  }
+  return normalizePrediction(MOCK_CLASS_PRESETS[6]); // Safe initial state: Tongue -> STOP
 }
 
 function WheelchairAssistance({
@@ -59,18 +58,22 @@ function WheelchairAssistance({
     initialPrediction?.status === "real_prediction"
       ? "Live EEG Model"
       : initialPrediction
-      ? "EEG Results (Demo)"
-      : "Demo EEG Stream"
+      ? "Invalid / Safe Stop"
+      : "Simulated Demo Stream"
   );
   const [selectedTrialMeta, setSelectedTrialMeta] = useState(() => ({
-    trialCode: initialPrediction
-      ? "Uploaded EEG Pipeline"
-      : MOCK_CLASS_PRESETS[6].trialCode,
-    epochMeta: MOCK_CLASS_PRESETS[6].epochMeta,
+    trialCode:
+      initialPrediction?.trialCode ||
+      (initialPrediction ? "Uploaded EEG Pipeline" : MOCK_CLASS_PRESETS[6].trialCode),
+    epochMeta:
+      initialPrediction?.epochMeta ||
+      (initialPrediction ? "128 Hz · 4–40 Hz" : MOCK_CLASS_PRESETS[6].epochMeta),
   }));
   const [recentRawCommands, setRecentRawCommands] = useState(() => {
     const startPred = createInitialPrediction(initialPrediction);
-    const startCmd = DEFAULT_CLASS_TO_COMMAND[startPred.predicted_class] || "STOP";
+    const startCmd = startPred
+      ? DEFAULT_CLASS_TO_COMMAND[startPred.predicted_class] || "STOP"
+      : "STOP";
     return [startCmd];
   });
 
@@ -89,10 +92,15 @@ function WheelchairAssistance({
     return [
       {
         id: "init-0",
-        time: formatClock(startPred.timestamp),
-        source: initialPrediction ? "Pipeline" : "Mock EEG",
-        predictedClass: startPred.predicted_class,
-        confidence: startPred.confidence,
+        time: formatClock(startPred?.timestamp || Date.now()),
+        source:
+          initialPrediction?.status === "real_prediction"
+            ? "Live EEG Model"
+            : initialPrediction
+            ? "Safety Stop"
+            : "Simulated Demo",
+        predictedClass: startPred?.predicted_class || "Invalid / Missing Signal",
+        confidence: startPred?.confidence ?? 0,
         accepted: initialDecode.accepted,
         command: initialDecode.command,
       },
@@ -135,8 +143,8 @@ function WheelchairAssistance({
     onCommandChange?.({
       command: activeCommand,
       accepted: isCommandAccepted,
-      predictedClass: activePrediction.predicted_class,
-      confidence: activePrediction.confidence,
+      predictedClass: activePrediction?.predicted_class || "Invalid Signal",
+      confidence: activePrediction?.confidence ?? 0,
     });
   }, [activeCommand, activePrediction, isCommandAccepted, onCommandChange]);
 
@@ -261,7 +269,7 @@ function WheelchairAssistance({
     setSafetyBlock(null);
     setIsSimRunning(true);
     setArenaResetKey((k) => k + 1);
-    setPredictionOrigin("Demo EEG Stream");
+    setPredictionOrigin("Simulated Demo Stream");
     const safePreset = createInitialPrediction(null);
     setLocalPrediction(safePreset);
     setSelectedTrialMeta({
@@ -270,33 +278,8 @@ function WheelchairAssistance({
     });
   };
 
-  const handleSampleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const lower = file.name.toLowerCase();
-    let preset = MOCK_CLASS_PRESETS[3]; // Both Feet default
-    if (lower.includes("left")) preset = MOCK_CLASS_PRESETS[4];
-    else if (lower.includes("right")) preset = MOCK_CLASS_PRESETS[5];
-    else if (lower.includes("tongue") || lower.includes("stop"))
-      preset = MOCK_CLASS_PRESETS[6];
-    else if (lower.includes("noise") || lower.includes("artifact"))
-      preset = MOCK_CLASS_PRESETS[7];
-
-    setIsAutoStreaming(false);
-    pushPrediction(
-      {
-        ...preset,
-        trialCode: `File: ${file.name}`,
-        epochMeta: "Demo Epoch Replay · 128 Hz · 4–40 Hz",
-      },
-      "EEG File"
-    );
-    e.target.value = "";
-  };
-
   const activeClassMeta =
-    EEG_CLASSES.find((c) => c.name === activePrediction.predicted_class) ||
+    EEG_CLASSES.find((c) => c.name === activePrediction?.predicted_class) ||
     EEG_CLASSES[0];
 
   return (
@@ -318,7 +301,7 @@ function WheelchairAssistance({
           <span>
             {commandSource === "Live EEG Model"
               ? "LIVE EEG MODE — Real 7-class EEG Conformer predictions driving the virtual wheelchair simulation (no real hardware control)"
-              : "DEMO MODE — Simulated BCI IV-2a & PhysioNet EEG signals driving a virtual wheelchair (no real hardware control)"}
+              : "SIMULATED DEMO MODE — Offline demo presets only (not real model inference; no hardware control). Upload a real EEG file above for live Conformer predictions."}
           </span>
         </div>
       </header>
@@ -326,8 +309,8 @@ function WheelchairAssistance({
       {/* Live EEG Signal Monitor & 4-Stage BCI Pipeline */}
       <div className="wc-eeg-top">
         <EEGSignalMonitor
-          predictedClass={activePrediction.predicted_class}
-          confidence={activePrediction.confidence}
+          predictedClass={activePrediction?.predicted_class || "No Valid Signal"}
+          confidence={activePrediction?.confidence ?? 0}
           accepted={decoded.accepted}
           activeCommand={activeCommand}
           trialCode={selectedTrialMeta.trialCode}
@@ -352,28 +335,17 @@ function WheelchairAssistance({
             onObstacleEvent={handleObstacleEvent}
           />
 
-          {/* 7-Class Mock EEG Trial Epoch Replay */}
+          {/* Simulated Demo Epoch Presets (Not Real Model Inference) */}
           <section className="wc-card">
             <div className="wc-card-head">
               <div>
                 <span className="wc-card-kicker">
-                  SAVED EEG TRIAL EPOCHS (BCI IV-2A &amp; PHYSIONET)
+                  SIMULATED DEMO PRESETS (OFFLINE MOCK REPLAY · NOT REAL EEG INFERENCE)
                 </span>
-                <h3>Feed EEG Motor-Imagery Epoch into Wheelchair</h3>
+                <h3>Simulated Motor-Imagery Demo Presets</h3>
               </div>
 
               <div className="wc-epoch-actions">
-                <label className="wc-upload-epoch-btn">
-                  <Upload size={14} />
-                  Load EEG File
-                  <input
-                    type="file"
-                    accept=".edf,.mat,.csv,.fif"
-                    onChange={handleSampleFileUpload}
-                    hidden
-                  />
-                </label>
-
                 <button
                   type="button"
                   className={`wc-stream-btn ${isAutoStreaming ? "is-streaming" : ""}`}
@@ -382,29 +354,29 @@ function WheelchairAssistance({
                       const nextIdx =
                         streamIndexRef.current % MOCK_EEG_STREAM_SEQUENCE.length;
                       streamIndexRef.current += 1;
-                      pushPrediction(MOCK_EEG_STREAM_SEQUENCE[nextIdx], "Auto Stream");
+                      pushPrediction(MOCK_EEG_STREAM_SEQUENCE[nextIdx], "Simulated Stream");
                     }
                     setIsAutoStreaming((prev) => !prev);
                   }}
                 >
                   {isAutoStreaming ? <Square size={14} /> : <Play size={14} />}
-                  {isAutoStreaming ? "Stop EEG Stream" : "Stream EEG Sequence"}
+                  {isAutoStreaming ? "Stop Simulated Demo" : "Stream Simulated Demo"}
                 </button>
               </div>
             </div>
 
             <p className="wc-card-desc">
-              Select a recorded 4-second EEG trial epoch (or load a sample
-              .edf/.csv/.mat recording) to observe C3/Cz/C4 signal rhythms,
-              7-class EEG Conformer probabilities, and wheelchair navigation.
+              Optional simulated presets for UI threshold testing only. Upload a real
+              EDF/EEG recording in the top bar above to drive the wheelchair with genuine
+              EEG Conformer inference.
             </p>
 
             <div className="wc-preset-grid">
               {MOCK_CLASS_PRESETS.map((preset) => {
                 const isSelected =
                   !manualOverride &&
-                  activePrediction.predicted_class === preset.predicted_class &&
-                  activePrediction.confidence === preset.confidence;
+                  activePrediction?.predicted_class === preset.predicted_class &&
+                  activePrediction?.confidence === preset.confidence;
                 const mappedCmd =
                   preset.id === "uncertain"
                     ? "REJECTED -> STOP"
@@ -419,7 +391,7 @@ function WheelchairAssistance({
                     } ${isSelected ? "is-selected" : ""}`}
                     onClick={() => {
                       setIsAutoStreaming(false);
-                      pushPrediction(preset, "EEG Trial");
+                      pushPrediction(preset, "Simulated Demo");
                     }}
                   >
                     <div className="wc-preset-top">
@@ -466,19 +438,23 @@ function WheelchairAssistance({
               <div className="wc-pred-box">
                 <span className="wc-pred-label">Predicted Class</span>
                 <strong>
-                  {manualOverride ? "Manual Override" : activePrediction.predicted_class}
+                  {manualOverride
+                    ? "Manual Override"
+                    : activePrediction?.predicted_class || "Invalid / Missing"}
                 </strong>
                 <small>
                   {manualOverride
                     ? "Direct simulator button"
-                    : `${activeClassMeta.source} · ${activeClassMeta.imagery}`}
+                    : activePrediction
+                    ? `${activeClassMeta.source} · ${activeClassMeta.imagery}`
+                    : "Safety default active"}
                 </small>
               </div>
 
               <div className="wc-pred-box">
                 <span className="wc-pred-label">Confidence</span>
                 <strong>
-                  {manualOverride ? "—" : `${activePrediction.confidence}%`}
+                  {manualOverride ? "—" : `${activePrediction?.confidence ?? 0}%`}
                 </strong>
                 <small>Threshold: {confidenceThreshold}%</small>
               </div>
@@ -507,8 +483,8 @@ function WheelchairAssistance({
             <div className="wc-prob-list">
               <div className="wc-prob-title">7-Class Probability Distribution</div>
               {EEG_CLASSES.map((cls) => {
-                const pct = activePrediction.probabilities[cls.name] ?? 0;
-                const isTop = cls.name === activePrediction.predicted_class;
+                const pct = activePrediction?.probabilities?.[cls.name] ?? 0;
+                const isTop = cls.name === activePrediction?.predicted_class;
                 return (
                   <div className="wc-prob-row" key={cls.name}>
                     <div className="wc-prob-labels">

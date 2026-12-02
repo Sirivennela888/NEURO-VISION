@@ -68,8 +68,13 @@
   gap: 8px;
   color: #77718f;
   text-decoration: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
   transition: 0.25s;
 }
 
@@ -186,6 +191,8 @@
 
 .engine-status {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 9px;
   margin-top: 21px;
@@ -196,6 +203,22 @@
   border-radius: 30px;
   font-size: 11px;
   font-weight: 600;
+}
+
+.engine-retry-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(172, 151, 255, 0.45);
+  background: rgba(128, 101, 245, 0.25);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.engine-retry-btn:hover {
+  background: rgba(128, 101, 245, 0.45);
 }
 
 .status-dot {

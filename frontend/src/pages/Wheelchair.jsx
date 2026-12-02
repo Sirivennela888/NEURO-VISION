@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Brain, Loader2, Play, ShieldAlert, Upload } from "lucide-react";
 import WheelchairAssistance from "../components/wheelchair/WheelchairAssistance";
+import { isValidConfidence } from "../components/wheelchair/commandDecoder";
 import { predictEegFile, validateEegFileClient } from "../services/api";
 import "./Wheelchair.css";
 
@@ -14,6 +15,7 @@ function Wheelchair() {
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [livePrediction, setLivePrediction] = useState(passedPrediction);
+  const [selectedTrialKey, setSelectedTrialKey] = useState("summary");
   const [predictionRunId, setPredictionRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -27,16 +29,64 @@ function Wheelchair() {
     }
     setLoading(true);
     setError("");
+    setLivePrediction(null);
+    setSelectedTrialKey("summary");
+    setPredictionRunId((id) => id + 1);
     try {
       const result = await predictEegFile(selectedFile);
       setLivePrediction(result);
+      setSelectedTrialKey("summary");
       setPredictionRunId((id) => id + 1);
     } catch (err) {
+      setLivePrediction(null);
+      setSelectedTrialKey("summary");
+      setPredictionRunId((id) => id + 1);
       setError(err.message || "Failed to classify EEG recording.");
     } finally {
       setLoading(false);
     }
   };
+
+  const trials = useMemo(
+    () =>
+      Array.isArray(livePrediction?.trial_results)
+        ? livePrediction.trial_results
+        : [],
+    [livePrediction]
+  );
+
+  const selectedPrediction = useMemo(() => {
+    if (!livePrediction || livePrediction.status !== "real_prediction") {
+      return null;
+    }
+    if (selectedTrialKey === "summary" || trials.length === 0) {
+      return {
+        ...livePrediction,
+        trialCode: `Whole Recording Mean (${livePrediction.num_trials || trials.length || 1} trial(s))`,
+        epochMeta: "128 Hz · 4–40 Hz · Mean Softmax",
+      };
+    }
+    const trial = trials.find((t) => String(t.trial_index) === String(selectedTrialKey));
+    if (!trial || !trial.predicted_class || !isValidConfidence(trial.confidence)) {
+      return {
+        status: "invalid_trial",
+        predicted_class: "",
+        confidence: 0,
+        probabilities: {},
+        trialCode: "Unavailable trial result",
+        epochMeta: "Missing trial prediction — safe STOP",
+      };
+    }
+    return {
+      status: "real_prediction",
+      predicted_class: trial.predicted_class,
+      confidence: Number(trial.confidence),
+      probabilities: trial.probabilities || {},
+      history_id: `${livePrediction.history_id || "run"}-t${trial.trial_index}`,
+      trialCode: `Trial #${trial.trial_index} (${trial.event_code || "MI"} @ ${trial.onset_sec ?? 0}s)`,
+      epochMeta: "128 Hz · 4–40 Hz · 4.0s Real Trial Epoch",
+    };
+  }, [livePrediction, selectedTrialKey, trials]);
 
   return (
     <div className="wheelchair-page">
@@ -134,11 +184,66 @@ function Wheelchair() {
           {error && (
             <div style={{ width: "100%", color: "#fecaca", fontSize: "13px" }}>{error}</div>
           )}
+
+          {livePrediction?.status === "real_prediction" && (
+            <div
+              style={{
+                width: "100%",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+                paddingTop: "10px",
+                borderTop: "1px solid rgba(167, 139, 250, 0.22)",
+                color: "#e2e8f0",
+                fontSize: "13px",
+              }}
+            >
+              <span>
+                <strong>Selected EEG Input:</strong>{" "}
+                {selectedPrediction?.predicted_class || "Invalid"} (
+                {selectedPrediction?.confidence ?? 0}%) ·{" "}
+                {selectedPrediction?.trialCode}
+              </span>
+
+              {trials.length > 0 && (
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <span>Evaluate Trial:</span>
+                  <select
+                    aria-label="Select EEG Trial for Wheelchair"
+                    value={selectedTrialKey}
+                    onChange={(e) => setSelectedTrialKey(e.target.value)}
+                    style={{
+                      padding: "6px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid rgba(167, 139, 250, 0.45)",
+                      background: "#0f172a",
+                      color: "#f8fafc",
+                      fontSize: "12.5px",
+                    }}
+                  >
+                    <option value="summary">
+                      Whole Recording Mean — {livePrediction.predicted_class} (
+                      {livePrediction.confidence}%)
+                    </option>
+                    {trials.map((t) => (
+                      <option key={t.trial_index} value={String(t.trial_index)}>
+                        Trial #{t.trial_index} ({t.event_code || "MI"} @ {t.onset_sec ?? 0}s) —{" "}
+                        {t.predicted_class || "Unavailable"} (
+                        {isValidConfidence(t.confidence) ? `${t.confidence}%` : "Unavailable"})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
         </div>
 
         <WheelchairAssistance
-          key={`wc-${predictionRunId}-${livePrediction?.history_id || passedPrediction?.history_id || "init"}`}
-          initialPrediction={livePrediction || passedPrediction}
+          key={`wc-${predictionRunId}-${selectedTrialKey}-${livePrediction?.history_id || passedPrediction?.history_id || "init"}`}
+          initialPrediction={selectedPrediction}
         />
       </main>
 

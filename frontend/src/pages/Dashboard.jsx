@@ -1,6 +1,6 @@
 
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   UserRound,
   Volume2,
@@ -13,22 +13,57 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getModelStatus } from "../services/api";
+import { clearDemoSession } from "../utils/demoSession";
 import "./Dashboard.css";
 
 function Dashboard() {
+  const navigate = useNavigate();
   const [modelStatus, setModelStatus] = useState(null);
+  const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState(false);
 
-  useEffect(() => {
-    getModelStatus()
+  const checkModelStatus = useCallback(() => {
+    setStatusLoading(true);
+    setStatusError(false);
+    return getModelStatus()
       .then((data) => {
         setModelStatus(data);
         setStatusError(false);
       })
       .catch(() => {
+        setModelStatus(null);
         setStatusError(true);
+      })
+      .finally(() => {
+        setStatusLoading(false);
       });
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    getModelStatus()
+      .then((data) => {
+        if (!active) return;
+        setModelStatus(data);
+        setStatusError(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setModelStatus(null);
+        setStatusError(true);
+      })
+      .finally(() => {
+        if (active) setStatusLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleLogout = () => {
+    clearDemoSession();
+    navigate("/login", { replace: true });
+  };
   const features = [
     {
       title: "EEG Prediction",
@@ -74,10 +109,10 @@ function Dashboard() {
           <span>NEURO-VISION</span>
         </div>
 
-        <Link to="/login" className="logout-link">
+        <button type="button" onClick={handleLogout} className="logout-link">
           <LogOut size={17} />
           Logout
-        </Link>
+        </button>
       </nav>
 
       <main className="dashboard-main">
@@ -108,11 +143,25 @@ function Dashboard() {
 
           <div className="engine-status">
             <span className="status-dot"></span>
-            {modelStatus?.model_loaded
-              ? `EEG Conformer Active · ${modelStatus.num_classes} Classes (${modelStatus.expected_input?.n_channels}ch × ${modelStatus.expected_input?.n_samples} @ ${modelStatus.expected_input?.sampling_rate_hz}Hz)`
-              : statusError
-              ? "FastAPI backend offline — start uvicorn on port 8000"
-              : "Checking 7-Class EEG Conformer status..."}
+            <span>
+              {modelStatus?.model_loaded
+                ? `EEG Conformer Active · ${modelStatus.num_classes} Classes (${modelStatus.expected_input?.n_channels}ch × ${modelStatus.expected_input?.n_samples} @ ${modelStatus.expected_input?.sampling_rate_hz}Hz)`
+                : statusLoading
+                ? "Checking 7-Class EEG Conformer status..."
+                : statusError
+                ? "Hosted backend may be waking up (~30–60s). Wait briefly and retry — the app is not necessarily broken."
+                : "Checking 7-Class EEG Conformer status..."}
+            </span>
+            {statusError && (
+              <button
+                type="button"
+                className="engine-retry-btn"
+                onClick={checkModelStatus}
+                disabled={statusLoading}
+              >
+                Retry
+              </button>
+            )}
           </div>
 
           <div className="engine-actions">

@@ -2,6 +2,22 @@ import { DEFAULT_CLASS_TO_COMMAND, EEG_CLASSES } from "./eegMockData.js";
 
 const VALID_COMMANDS = new Set(["LEFT", "RIGHT", "FORWARD", "STOP"]);
 
+export function parseConfidenceValue(rawValue) {
+  if (
+    rawValue === null ||
+    rawValue === undefined ||
+    typeof rawValue === "boolean" ||
+    (typeof rawValue === "string" && rawValue.trim() === "")
+  ) {
+    return NaN;
+  }
+  return Number(rawValue);
+}
+
+export function isValidConfidence(rawValue) {
+  return Number.isFinite(parseConfidenceValue(rawValue));
+}
+
 /**
  * Normalizes incoming EEG predictions from either Results.jsx (0-100 ints)
  * or future backend payloads (0-1 floats).
@@ -18,22 +34,26 @@ export function normalizePrediction(rawPrediction) {
     return null;
   }
 
-  const rawConfidence = Number(rawPrediction.confidence);
+  const rawConfidence = parseConfidenceValue(rawPrediction.confidence);
+  const confidenceValid = Number.isFinite(rawConfidence);
   const rawProbs = rawPrediction.probabilities || {};
   const numericVals = Object.values(rawProbs)
     .map((v) => Number(v))
     .filter((v) => Number.isFinite(v));
   const totalProb = numericVals.reduce((acc, v) => acc + v, 0);
   const isUnitScale =
+    confidenceValid &&
     rawPrediction.status !== "real_prediction" &&
     rawConfidence <= 1 &&
     totalProb <= 1.05;
 
-  const confidence = Number.isFinite(rawConfidence)
-    ? isUnitScale && rawConfidence > 0
-      ? Math.round(rawConfidence * 100)
-      : Math.round(rawConfidence)
+  const exactConfidence = confidenceValid
+    ? Math.max(
+        0,
+        Math.min(100, isUnitScale && rawConfidence > 0 ? rawConfidence * 100 : rawConfidence)
+      )
     : 0;
+  const confidence = Math.round(exactConfidence * 100) / 100;
 
   const probabilities = {};
 
@@ -52,6 +72,8 @@ export function normalizePrediction(rawPrediction) {
   return {
     predicted_class: predictedClass,
     confidence: Math.max(0, Math.min(100, confidence)),
+    exactConfidence,
+    confidenceValid,
     probabilities,
     timestamp: rawPrediction.timestamp || Date.now(),
   };
@@ -97,12 +119,27 @@ export function decodeWheelchairCommand({
     };
   }
 
-  if (normalized.confidence < confidenceThreshold) {
+  if (!normalized.confidenceValid) {
+    return {
+      accepted: false,
+      rawCommand: "STOP",
+      command: "STOP",
+      reason: "Invalid or missing confidence score — defaulting safely to STOP.",
+      nextRecentRawCommands: [],
+    };
+  }
+
+  const exactConfidence = normalized.exactConfidence;
+  if (exactConfidence < confidenceThreshold) {
+    const shownConfidence =
+      normalized.confidence < confidenceThreshold
+        ? normalized.confidence
+        : exactConfidence;
     return {
       accepted: false,
       rawCommand,
       command: "STOP",
-      reason: `Rejected: confidence ${normalized.confidence}% is below the ${confidenceThreshold}% safety threshold.`,
+      reason: `Rejected: confidence ${shownConfidence}% is below the ${confidenceThreshold}% safety threshold.`,
       nextRecentRawCommands: [],
     };
   }

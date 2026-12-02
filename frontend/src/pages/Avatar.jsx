@@ -12,6 +12,7 @@ import {
   FileAudio,
   Loader2,
   Play,
+  RotateCcw,
   Sparkles,
   Upload,
 } from "lucide-react";
@@ -435,15 +436,49 @@ export default function Avatar() {
   const [prediction, setPrediction] = useState(initialPrediction);
   const [featureInfo, setFeatureInfo] = useState(null);
   const [modelStatus, setModelStatus] = useState(null);
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [statusError, setStatusError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [uploadedName, setUploadedName] = useState(location.state?.filename || "");
   const [predictionCount, setPredictionCount] = useState(initialPrediction ? 1 : 0);
 
-  useEffect(() => {
+  const checkModelStatus = () => {
+    setStatusLoading(true);
+    setStatusError(false);
     getModelStatus()
-      .then((data) => setModelStatus(data))
-      .catch(() => setModelStatus(null));
+      .then((data) => {
+        setModelStatus(data);
+        setStatusError(false);
+      })
+      .catch(() => {
+        setModelStatus(null);
+        setStatusError(true);
+      })
+      .finally(() => {
+        setStatusLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    let active = true;
+    getModelStatus()
+      .then((data) => {
+        if (!active) return;
+        setModelStatus(data);
+        setStatusError(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setModelStatus(null);
+        setStatusError(true);
+      })
+      .finally(() => {
+        if (active) setStatusLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -457,6 +492,14 @@ export default function Avatar() {
     const file = event.target.files?.[0] || null;
     setSelectedFile(file);
     setError("");
+  };
+
+  const handleResetToIdle = () => {
+    setPrediction(null);
+    setFeatureInfo(null);
+    setUploadedName("");
+    setError("");
+    setPredictionCount((c) => c + 1);
   };
 
   const handleLaunch = async (event) => {
@@ -517,13 +560,27 @@ export default function Avatar() {
 
           <div
             className={`avatar-status-pill ${
-              modelStatus?.model_loaded ? "ready" : modelStatus === null ? "error" : ""
+              modelStatus?.model_loaded ? "ready" : statusError ? "error" : ""
             }`}
           >
             <Activity size={15} />
-            {modelStatus?.model_loaded
-              ? "EEG Conformer Loaded (7 Classes · 22ch × 512 @ 128Hz)"
-              : "Backend status unavailable — start FastAPI on port 8000"}
+            <span>
+              {modelStatus?.model_loaded
+                ? "EEG Conformer Loaded (7 Classes · 22ch × 512 @ 128Hz)"
+                : statusLoading
+                ? "Checking hosted EEG Conformer status..."
+                : "Hosted backend may be waking up (~30–60s). Wait briefly and retry — the app is not necessarily broken."}
+            </span>
+            {statusError && (
+              <button
+                type="button"
+                className="avatar-retry-btn"
+                onClick={checkModelStatus}
+                disabled={statusLoading}
+              >
+                Retry
+              </button>
+            )}
           </div>
         </div>
 
@@ -589,23 +646,35 @@ export default function Avatar() {
                   />
                 </label>
 
-                <button
-                  type="submit"
-                  className="avatar-launch-btn"
-                  disabled={!selectedFile || loading}
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 size={17} />
-                      Processing EEG & Running Conformer...
-                    </>
-                  ) : (
-                    <>
-                      <Play size={17} />
-                      Launch
-                    </>
-                  )}
-                </button>
+                <div className="avatar-btn-row">
+                  <button
+                    type="submit"
+                    className="avatar-launch-btn"
+                    disabled={!selectedFile || loading}
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 size={17} />
+                        Processing EEG & Running Conformer...
+                      </>
+                    ) : (
+                      <>
+                        <Play size={17} />
+                        Launch
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="avatar-reset-btn"
+                    onClick={handleResetToIdle}
+                    disabled={loading || !prediction}
+                  >
+                    <RotateCcw size={16} />
+                    Reset to Idle
+                  </button>
+                </div>
               </form>
 
               {error && <div className="avatar-error-box">{error}</div>}
