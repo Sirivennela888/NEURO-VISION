@@ -1,0 +1,83 @@
+.wheelchair-page {
+  min-height: 100vh;
+  width: 100%;
+  background:
+    radial-gradient(circle at 10% 10%, #e8e6ff 0, transparent 32%),
+    radial-gradient(circle at 90% 35%, #e1eaff 0, transparent 32%),
+    #f3f5fc;
+  color: #252644;
+  font-family: Inter, Arial, sans-serif;
+  overflow-x: hidden;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+}
+
+.wheelchair-page * {
+  box-sizing: border-box;
+}
+
+.wheelchair-navbar {
+  height: 76px;
+  padding: 0 7%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(15px);
+  border-bottom: 1px solid #e8e7f3;
+  box-shadow: 0 4px 20px rgba(40, 35, 90, 0.04);
+}
+
+.wheelchair-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #29264d;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.wheelchair-logo-icon {
+  height: 43px;
+  width: 43px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #a895ff, #6848e8);
+  box-shadow: 0 5px 15px rgba(128, 101, 245, 0.25);
+}
+
+.wheelchair-back-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  color: #6b5acb;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 11px 17px;
+  border: 1px solid #e3defb;
+  border-radius: 12px;
+  background: #f8f7ff;
+  transition: 0.25s ease;
+}
+
+.wheelchair-back-link:hover {
+  background: #eeeaff;
+  transform: translateY(-2px);
+}
+
+.wheelchair-main {
+  flex: 1;
+}
+
+.wheelchair-footer {
+  text-align: center;
+  padding: 18px 20px 28px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #7d7c9c;
+}

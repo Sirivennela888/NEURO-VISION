@@ -1,4 +1,5 @@
 
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   UserRound,
@@ -11,9 +12,23 @@ import {
   ArrowRight,
   Sparkles,
 } from "lucide-react";
+import { getModelStatus } from "../services/api";
 import "./Dashboard.css";
 
 function Dashboard() {
+  const [modelStatus, setModelStatus] = useState(null);
+  const [statusError, setStatusError] = useState(false);
+
+  useEffect(() => {
+    getModelStatus()
+      .then((data) => {
+        setModelStatus(data);
+        setStatusError(false);
+      })
+      .catch(() => {
+        setStatusError(true);
+      });
+  }, []);
   const features = [
     {
       title: "EEG Prediction",
@@ -93,7 +108,17 @@ function Dashboard() {
 
           <div className="engine-status">
             <span className="status-dot"></span>
-            Classification engine interface
+            {modelStatus?.model_loaded
+              ? `EEG Conformer Active · ${modelStatus.num_classes} Classes (${modelStatus.expected_input?.n_channels}ch × ${modelStatus.expected_input?.n_samples} @ ${modelStatus.expected_input?.sampling_rate_hz}Hz)`
+              : statusError
+              ? "FastAPI backend offline — start uvicorn on port 8000"
+              : "Checking 7-Class EEG Conformer status..."}
+          </div>
+
+          <div className="engine-actions">
+            <Link to="/prediction-dashboard" className="engine-dashboard-link">
+              Open EEG Prediction &amp; History Dashboard <ArrowRight size={15} />
+            </Link>
           </div>
         </section>
 
