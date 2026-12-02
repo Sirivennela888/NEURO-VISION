@@ -1,0 +1,275 @@
+/* ==========================================
+   COMMON MOVEMENT CONTAINERS
+========================================== */
+
+.single-hand-container,
+.single-movement-container {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: visible;
+  z-index: 2;
+}
+
+
+/* ==========================================
+   HAND ILLUSTRATIONS
+========================================== */
+
+.cartoon-hand {
+  display: block;
+  width: 230px;
+  max-width: 100%;
+  height: 270px;
+  object-fit: contain;
+  flex-shrink: 0;
+  margin: 0 auto;
+  overflow: visible;
+  transform-origin: center center;
+  filter: drop-shadow(0 12px 15px rgba(112, 75, 190, 0.20));
+  animation: handFloat 3s ease-in-out infinite;
+}
+
+/* Left hand */
+
+.cartoon-hand.left {
+  margin-left: auto;
+  margin-right: auto;
+  animation: leftHandMove 3s ease-in-out infinite;
+}
+
+/* Right hand */
+
+.cartoon-hand.right {
+  margin-left: auto;
+  margin-right: auto;
+  animation: rightHandMove 3s ease-in-out infinite;
+}
+
+/* Make the single right fist and right hand centred */
+
+.single-hand-container .cartoon-hand.right {
+  display: block;
+  position: relative;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+}
+
+/* Hand shape */
+
+.hand-shape {
+  transform-box: view-box;
+}
+
+
+/* ==========================================
+   BOTH FISTS
+========================================== */
+
+.both-hands {
+  width: 100%;
+  height: 100%;
+  max-width: 500px;
+  margin: 0 auto;
+  padding: 8px 15px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  gap: 12px;
+  position: relative;
+  z-index: 2;
+  box-sizing: border-box;
+}
+
+.both-hand-item {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.both-hand-item .cartoon-hand {
+  width: 100%;
+  max-width: 225px;
+  height: 250px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.both-hand-item .cartoon-hand.left {
+  animation: leftHandMove 3s ease-in-out infinite;
+}
+
+.both-hand-item .cartoon-hand.right {
+  animation: rightHandMove 3s ease-in-out infinite;
+}
+
+
+/* ==========================================
+   BOTH FEET
+========================================== */
+
+.cartoon-feet {
+  display: block;
+  width: 390px;
+  max-width: 90%;
+  height: 270px;
+  margin: 0 auto;
+  object-fit: contain;
+  overflow: visible;
+  filter: drop-shadow(0 12px 15px rgba(112, 75, 190, 0.20));
+  animation: feetFloat 3s ease-in-out infinite;
+}
+
+
+/* ==========================================
+   TONGUE
+========================================== */
+
+.cartoon-tongue {
+  display: block;
+  width: 260px;
+  max-width: 85%;
+  height: 260px;
+  margin: 0 auto;
+  object-fit: contain;
+  overflow: visible;
+  filter: drop-shadow(0 12px 15px rgba(112, 75, 190, 0.20));
+  animation: tongueFloat 3s ease-in-out infinite;
+}
+
+.tongue-motion {
+  transform-origin: center;
+  animation: tongueMove 2s ease-in-out infinite;
+}
+
+
+/* ==========================================
+   PLACEHOLDER
+========================================== */
+
+.movement-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #7545E8;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+
+/* ==========================================
+   ANIMATIONS
+========================================== */
+
+@keyframes handFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes leftHandMove {
+  0%, 100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+
+  50% {
+    transform: translateY(-7px) rotate(2deg);
+  }
+}
+
+@keyframes rightHandMove {
+  0%, 100% {
+    transform: translateY(0) rotate(2deg);
+  }
+
+  50% {
+    transform: translateY(-7px) rotate(-2deg);
+  }
+}
+
+@keyframes feetFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes tongueFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes tongueMove {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(5px);
+  }
+}
+
+
+/* ==========================================
+   RESPONSIVE DESIGN
+========================================== */
+
+@media (max-width: 600px) {
+  .cartoon-hand {
+    width: 190px;
+    height: 235px;
+  }
+
+  .both-hands {
+    gap: 5px;
+    padding: 5px;
+  }
+
+  .both-hand-item .cartoon-hand {
+    width: 100%;
+    height: 220px;
+  }
+
+  .cartoon-feet {
+    width: 95%;
+    height: 230px;
+  }
+
+  .cartoon-tongue {
+    width: 220px;
+    height: 230px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cartoon-hand,
+  .cartoon-feet,
+  .cartoon-tongue,
+  .tongue-motion {
+    animation: none !important;
+  }
+}
