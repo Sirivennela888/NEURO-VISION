@@ -14,6 +14,7 @@ function Wheelchair() {
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [livePrediction, setLivePrediction] = useState(passedPrediction);
+  const [predictionRunId, setPredictionRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -29,6 +30,7 @@ function Wheelchair() {
     try {
       const result = await predictEegFile(selectedFile);
       setLivePrediction(result);
+      setPredictionRunId((id) => id + 1);
     } catch (err) {
       setError(err.message || "Failed to classify EEG recording.");
     } finally {
@@ -135,9 +137,8 @@ function Wheelchair() {
         </div>
 
         <WheelchairAssistance
-          key={`${livePrediction?.predicted_class || "init"}-${livePrediction?.confidence || 0}`}
+          key={`wc-${predictionRunId}-${livePrediction?.history_id || passedPrediction?.history_id || "init"}`}
           initialPrediction={livePrediction || passedPrediction}
-          externalPrediction={livePrediction}
         />
       </main>
 
