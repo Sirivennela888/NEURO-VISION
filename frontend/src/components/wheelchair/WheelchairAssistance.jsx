@@ -122,9 +122,11 @@ function WheelchairAssistance({
     ? "Manual Control"
     : externalPrediction
     ? "Live EEG Model"
+    : initialPrediction?.status === "real_prediction"
+    ? "Live EEG Model"
     : initialPrediction
-    ? "EEG Results (Mock)"
-    : "Mock EEG Stream";
+    ? "EEG Results (Demo)"
+    : "Demo EEG Stream";
 
   useEffect(() => {
     onCommandChange?.({
@@ -309,8 +311,9 @@ function WheelchairAssistance({
         <div className="wc-demo-banner">
           <span className="wc-demo-dot" />
           <span>
-            DEMO MODE — Simulated BCI IV-2a &amp; PhysioNet EEG signals driving
-            a virtual wheelchair (no real hardware control)
+            {commandSource === "Live EEG Model"
+              ? "LIVE EEG MODE — Real 7-class EEG Conformer predictions driving the virtual wheelchair simulation (no real hardware control)"
+              : "DEMO MODE — Simulated BCI IV-2a & PhysioNet EEG signals driving a virtual wheelchair (no real hardware control)"}
           </span>
         </div>
       </header>

@@ -19,20 +19,31 @@ export function normalizePrediction(rawPrediction) {
   }
 
   const rawConfidence = Number(rawPrediction.confidence);
+  const rawProbs = rawPrediction.probabilities || {};
+  const numericVals = Object.values(rawProbs)
+    .map((v) => Number(v))
+    .filter((v) => Number.isFinite(v));
+  const totalProb = numericVals.reduce((acc, v) => acc + v, 0);
+  const isUnitScale =
+    rawPrediction.status !== "real_prediction" &&
+    rawConfidence <= 1 &&
+    totalProb <= 1.05;
+
   const confidence = Number.isFinite(rawConfidence)
-    ? rawConfidence <= 1 && rawConfidence > 0
+    ? isUnitScale && rawConfidence > 0
       ? Math.round(rawConfidence * 100)
       : Math.round(rawConfidence)
     : 0;
 
-  const rawProbs = rawPrediction.probabilities || {};
   const probabilities = {};
 
   for (const cls of EEG_CLASSES) {
     const val = Number(rawProbs[cls.name]);
     if (Number.isFinite(val)) {
       probabilities[cls.name] =
-        val <= 1 && val > 0 ? Math.round(val * 100) : Math.round(val);
+        isUnitScale && val > 0
+          ? Math.round(val * 100)
+          : Math.round(val * 10) / 10;
     } else {
       probabilities[cls.name] = cls.name === predictedClass ? confidence : 0;
     }

@@ -200,14 +200,11 @@ function Hand({ side = "left", gesture = "fist" }) {
 // BOTH FEET
 // ==========================================
 
-function Feet() {
-  const id = useId().replace(/:/g, "");
-
-  function SingleFoot({ className }) {
-    return (
-      <g className={className}>
-        <path
-          d="
+function SingleFoot({ id, className }) {
+  return (
+    <g className={className}>
+      <path
+        d="
             M48 255
             C42 232 43 211 47 188
             C50 165 40 139 39 111
@@ -222,37 +219,40 @@ function Feet() {
             C119 275 76 275 55 263
             C51 261 49 258 48 255 Z
           "
-          fill={`url(#${id}-footSkin)`}
-          stroke="#EFA16F"
-          strokeWidth="2.5"
-        />
+        fill={`url(#${id}-footSkin)`}
+        stroke="#EFA16F"
+        strokeWidth="2.5"
+      />
 
-        <g fill={`url(#${id}-footSkin)`} stroke="#EFA16F" strokeWidth="2">
-          <ellipse cx="53" cy="72" rx="15" ry="21" />
-          <ellipse cx="81" cy="58" rx="14" ry="20" />
-          <ellipse cx="109" cy="55" rx="13" ry="18" />
-          <ellipse cx="137" cy="67" rx="12" ry="17" />
-          <ellipse cx="161" cy="91" rx="10" ry="14" />
-        </g>
-
-        <g fill="#FFE5CF">
-          <ellipse cx="53" cy="62" rx="6" ry="4" />
-          <ellipse cx="81" cy="48" rx="5.5" ry="4" />
-          <ellipse cx="109" cy="46" rx="5" ry="4" />
-          <ellipse cx="137" cy="58" rx="4.5" ry="3.5" />
-          <ellipse cx="161" cy="84" rx="4" ry="3" />
-        </g>
-
-        <path
-          d="M67 165 C83 181 119 185 142 164"
-          fill="none"
-          stroke="#E99C70"
-          strokeWidth="3"
-          opacity="0.5"
-        />
+      <g fill={`url(#${id}-footSkin)`} stroke="#EFA16F" strokeWidth="2">
+        <ellipse cx="53" cy="72" rx="15" ry="21" />
+        <ellipse cx="81" cy="58" rx="14" ry="20" />
+        <ellipse cx="109" cy="55" rx="13" ry="18" />
+        <ellipse cx="137" cy="67" rx="12" ry="17" />
+        <ellipse cx="161" cy="91" rx="10" ry="14" />
       </g>
-    );
-  }
+
+      <g fill="#FFE5CF">
+        <ellipse cx="53" cy="62" rx="6" ry="4" />
+        <ellipse cx="81" cy="48" rx="5.5" ry="4" />
+        <ellipse cx="109" cy="46" rx="5" ry="4" />
+        <ellipse cx="137" cy="58" rx="4.5" ry="3.5" />
+        <ellipse cx="161" cy="84" rx="4" ry="3" />
+      </g>
+
+      <path
+        d="M67 165 C83 181 119 185 142 164"
+        fill="none"
+        stroke="#E99C70"
+        strokeWidth="3"
+        opacity="0.5"
+      />
+    </g>
+  );
+}
+
+function Feet() {
+  const id = useId().replace(/:/g, "");
 
   return (
     <svg
@@ -274,10 +274,10 @@ function Feet() {
       <ellipse cx="105" cy="273" rx="65" ry="10" fill="#8B5CF6" opacity="0.15" />
       <ellipse cx="315" cy="273" rx="65" ry="10" fill="#8B5CF6" opacity="0.15" />
 
-      <SingleFoot className="foot-left" />
+      <SingleFoot id={id} className="foot-left" />
 
       <g transform="translate(420 0) scale(-1 1)">
-        <SingleFoot className="foot-right" />
+        <SingleFoot id={id} className="foot-right" />
       </g>
     </svg>
   );
