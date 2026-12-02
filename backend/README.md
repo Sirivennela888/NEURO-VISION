@@ -39,11 +39,13 @@ backend/
 ├── routes/
 │   ├── health.py            # GET /health
 │   ├── prediction.py        # GET /model/status, POST /predict, POST /predict/file
+│   ├── history.py           # GET /history, GET /history/{item_id}, DELETE /history
 │   ├── upload.py            # POST /upload-eeg
 │   └── features.py          # GET /features/{class_name}
 ├── services/
 │   ├── eeg_service.py       # .edf, .fif, .mat, .csv validation and extraction
-│   └── prediction_service.py# Preprocessing + PyTorch inference orchestration
+│   ├── history_service.py   # SQLite persistent storage for verified predictions
+│   └── prediction_service.py# Preprocessing + PyTorch inference + waveform preview
 ├── tests/
 │   └── test_api.py          # Automated FastAPI TestClient suite
 ├── requirements.txt
@@ -160,7 +162,13 @@ Response when checkpoint is pending (`503 Service Unavailable`):
 Multipart form upload (`file`) supporting `.edf`, `.mat`, `.csv`, `.fif`. Validates extension, size (`MAX_UPLOAD_MB`), channel count (`>= 22`), and finite values.
 
 ### `POST /predict/file`
-Multipart form upload (`file`) running extraction -> preprocessing -> 7-class EEG Conformer prediction.
+Multipart form upload (`file`) running extraction -> preprocessing -> 7-class EEG Conformer prediction. Automatically persists verified `real_prediction` results to SQLite (`HISTORY_DB_PATH`) and attaches `waveform_preview`, `history_id`, and `created_at`.
+
+### `GET /history` & `GET /history/{item_id}`
+Returns persisted real EEG prediction summaries (`id`, `created_at`, `filename`, `predicted_class`, `confidence`, `probabilities`, `num_trials`, `model`, `status`) or full entry details including `waveform_preview` and per-trial `trial_results`.
+
+### `DELETE /history?confirm=true`
+Clears persisted prediction history only when `confirm=true` is explicitly passed (`400 Bad Request` otherwise). Failed predictions (`422`) are never stored.
 
 ### `GET /features/{class_name}`
 Example: `GET /features/Left%20Fist` returns decoupled payloads for `avatar`, `visual`, `voice`, and `wheelchair` (`simulation_only: true`, `hardware_connected: false`).
