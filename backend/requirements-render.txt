@@ -1,0 +1,16 @@
+# Production dependencies for Render Free (512 MB RAM).
+# Note: install CPU-only PyTorch first via:
+#   pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.2,<3.0"
+# before running `pip install --no-cache-dir -r backend/requirements-render.txt`
+# so PyPI does not pull multi-GB CUDA runtime packages.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+pydantic>=2.7,<3.0
+pydantic-settings>=2.3,<3.0
+python-multipart>=0.0.9
+numpy>=1.26,<3.0
+scipy>=1.11
+mne>=1.7
+torch>=2.2,<3.0

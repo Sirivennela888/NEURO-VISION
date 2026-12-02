@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -21,27 +22,27 @@ class PredictionHistoryStore:
         return conn
 
     def _init_schema(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS prediction_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    created_at TEXT NOT NULL,
-                    filename TEXT NOT NULL,
-                    predicted_class TEXT NOT NULL,
-                    confidence REAL NOT NULL,
-                    probabilities_json TEXT NOT NULL,
-                    num_trials INTEGER NOT NULL,
-                    model TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    channels_aligned_json TEXT NOT NULL,
-                    processing_summary_json TEXT NOT NULL,
-                    waveform_preview_json TEXT,
-                    trial_results_json TEXT NOT NULL
+        with closing(self._connect()) as conn:
+            with conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS prediction_history (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        created_at TEXT NOT NULL,
+                        filename TEXT NOT NULL,
+                        predicted_class TEXT NOT NULL,
+                        confidence REAL NOT NULL,
+                        probabilities_json TEXT NOT NULL,
+                        num_trials INTEGER NOT NULL,
+                        model TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        channels_aligned_json TEXT NOT NULL,
+                        processing_summary_json TEXT NOT NULL,
+                        waveform_preview_json TEXT,
+                        trial_results_json TEXT NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            conn.commit()
 
     def save_prediction(
         self,
@@ -62,36 +63,36 @@ class PredictionHistoryStore:
             raise ValueError("Only verified real EEG predictions may be saved to history.")
 
         created_at = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO prediction_history (
-                    created_at, filename, predicted_class, confidence,
-                    probabilities_json, num_trials, model, status,
-                    channels_aligned_json, processing_summary_json,
-                    waveform_preview_json, trial_results_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    created_at,
-                    filename,
-                    predicted_class,
-                    float(confidence),
-                    json.dumps(probabilities),
-                    int(num_trials),
-                    model,
-                    status,
-                    json.dumps(channels_aligned),
-                    json.dumps(processing_summary),
-                    json.dumps(waveform_preview) if waveform_preview is not None else None,
-                    json.dumps(trial_results),
-                ),
-            )
-            conn.commit()
-            return int(cursor.lastrowid), created_at
+        with closing(self._connect()) as conn:
+            with conn:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO prediction_history (
+                        created_at, filename, predicted_class, confidence,
+                        probabilities_json, num_trials, model, status,
+                        channels_aligned_json, processing_summary_json,
+                        waveform_preview_json, trial_results_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        created_at,
+                        filename,
+                        predicted_class,
+                        float(confidence),
+                        json.dumps(probabilities),
+                        int(num_trials),
+                        model,
+                        status,
+                        json.dumps(channels_aligned),
+                        json.dumps(processing_summary),
+                        json.dumps(waveform_preview) if waveform_preview is not None else None,
+                        json.dumps(trial_results),
+                    ),
+                )
+                return int(cursor.lastrowid), created_at
 
     def list_predictions(self, limit: int = 100) -> List[Dict[str, Any]]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 """
                 SELECT id, created_at, filename, predicted_class, confidence,
@@ -119,7 +120,7 @@ class PredictionHistoryStore:
         ]
 
     def get_prediction(self, item_id: int) -> Optional[Dict[str, Any]]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             row = conn.execute(
                 """
                 SELECT * FROM prediction_history WHERE id = ?
@@ -151,7 +152,7 @@ class PredictionHistoryStore:
         }
 
     def clear_predictions(self) -> int:
-        with self._connect() as conn:
-            cur = conn.execute("DELETE FROM prediction_history")
-            conn.commit()
-            return int(cur.rowcount)
+        with closing(self._connect()) as conn:
+            with conn:
+                cur = conn.execute("DELETE FROM prediction_history")
+                return int(cur.rowcount)

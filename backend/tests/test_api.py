@@ -248,6 +248,37 @@ def test_file_size_limit_and_missing_checkpoint_file_predict(tmp_path: Path) -> 
         assert resp_big.status_code == 413
         assert resp_big.json()["status"] == "file_too_large"
 
+    # Low-memory / Render Free mode rejects >max_mat_upload_mb .mat gracefully while accepting .csv
+    ckpt_7 = _save_temp_7class_checkpoint(tmp_path / "eeg_conformer_7class_lowmem.pt")
+    app_lowmem = create_app(
+        Settings(
+            model_path=str(ckpt_7),
+            history_db_path=str(tmp_path / "lowmem_hist.db"),
+            max_upload_mb=10,
+            max_mat_upload_mb=1,
+            low_memory_mode=True,
+            torch_num_threads=1,
+        )
+    )
+    with TestClient(app_lowmem) as client:
+        oversized_mat = b"0" * (1024 * 1024 + 128)
+        resp_mat_413 = client.post(
+            "/predict/file",
+            files={"file": ("large_A03E.mat", oversized_mat, "application/octet-stream")},
+        )
+        assert resp_mat_413.status_code == 413
+        assert resp_mat_413.json()["status"] == "file_too_large"
+        assert "512 MB" in resp_mat_413.json()["detail"]
+
+        ok_csv_buf = io.StringIO()
+        np.savetxt(ok_csv_buf, _make_sample_eeg(channels=22, samples=512), delimiter=",")
+        resp_csv_ok = client.post(
+            "/predict/file",
+            files={"file": ("single_trial.csv", ok_csv_buf.getvalue().encode(), "text/csv")},
+        )
+        assert resp_csv_ok.status_code == 200
+        assert resp_csv_ok.json()["status"] == "real_prediction"
+
     app_pending = create_app(Settings(model_path=str(tmp_path / "missing.pt")))
     good_csv_buf = io.StringIO()
     np.savetxt(good_csv_buf, _make_sample_eeg(channels=22, samples=512), delimiter=",")

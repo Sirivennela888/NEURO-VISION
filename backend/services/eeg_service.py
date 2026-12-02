@@ -1,5 +1,6 @@
 """EEG file upload validation, channel alignment, and event-locked trial extraction service."""
 
+import gc
 import io
 import os
 import re
@@ -221,27 +222,61 @@ async def extract_eeg_from_upload(
             f"Supported formats: {', '.join(SUPPORTED_EEG_EXTENSIONS)}."
         )
 
-    raw_bytes = await upload.read()
-    file_size = len(raw_bytes)
+    limit_mb = settings.effective_upload_limit_mb(ext)
+    max_bytes = limit_mb * 1024 * 1024
+
+    def _too_large_message(observed_bytes: Optional[int] = None) -> str:
+        obs_mb = (
+            f"{observed_bytes / (1024 * 1024):.1f} MB"
+            if observed_bytes is not None
+            else f">{limit_mb} MB"
+        )
+        if ext == ".mat" and (settings.low_memory_mode or limit_mb <= 16):
+            return (
+                f"MAT file '{filename}' ({obs_mb}) exceeds the {limit_mb} MB limit "
+                "for this low-memory server (512 MB RAM). Multi-trial BCI IV-2a .mat "
+                f"recordings can exceed 512 MB RAM; upload an .edf recording (<= {settings.max_upload_mb} MB) "
+                "or a single-trial .csv/.mat file instead."
+            )
+        return f"File size ({obs_mb}) exceeds limit of {limit_mb} MB."
+
+    declared_size = getattr(upload, "size", None)
+    if isinstance(declared_size, int) and declared_size > max_bytes:
+        raise FileTooLargeError(_too_large_message(declared_size))
+
+    chunks: List[bytes] = []
+    file_size = 0
+    chunk_size = 1024 * 1024
+    while True:
+        chunk = await upload.read(chunk_size)
+        if not chunk:
+            break
+        file_size += len(chunk)
+        if file_size > max_bytes:
+            chunks.clear()
+            raise FileTooLargeError(_too_large_message(file_size))
+        chunks.append(chunk)
+
+    raw_bytes = b"".join(chunks)
+    chunks.clear()
     if file_size == 0:
         raise EEGValidationError(f"Uploaded file '{filename}' is empty.")
 
-    max_bytes = settings.max_upload_mb * 1024 * 1024
-    if file_size > max_bytes:
-        raise FileTooLargeError(
-            f"File size ({file_size} bytes) exceeds limit of {settings.max_upload_mb} MB."
-        )
-
-    if ext == ".edf":
-        extracted = _load_edf_bytes(raw_bytes, filename, settings, target_channels)
-    elif ext == ".fif":
-        extracted = _load_fif_bytes(raw_bytes, filename, settings, target_channels)
-    elif ext == ".mat":
-        extracted = _load_mat_bytes(raw_bytes, filename, settings, target_channels)
-    elif ext == ".csv":
-        extracted = _load_csv_bytes(raw_bytes, filename, settings, target_channels)
-    else:
-        raise UnsupportedFileError(f"Unsupported format: {ext}")
+    try:
+        if ext == ".edf":
+            extracted = _load_edf_bytes(raw_bytes, filename, settings, target_channels)
+        elif ext == ".fif":
+            extracted = _load_fif_bytes(raw_bytes, filename, settings, target_channels)
+        elif ext == ".mat":
+            extracted = _load_mat_bytes(raw_bytes, filename, settings, target_channels)
+        elif ext == ".csv":
+            extracted = _load_csv_bytes(raw_bytes, filename, settings, target_channels)
+        else:
+            raise UnsupportedFileError(f"Unsupported format: {ext}")
+    finally:
+        del raw_bytes
+        if settings.low_memory_mode:
+            gc.collect()
 
     extracted.file_size_bytes = file_size
 
@@ -272,7 +307,7 @@ def _load_edf_bytes(
             tmp.write(raw_bytes)
             tmp_path = tmp.name
 
-        raw = mne.io.read_raw_edf(tmp_path, preload=True, verbose=False)
+        raw = mne.io.read_raw_edf(tmp_path, preload=False, verbose=False)
         try:
             eegbci.standardize(raw)
         except Exception:
@@ -292,6 +327,7 @@ def _load_edf_bytes(
 
         missing = [ch for ch in target_channels if normalize_channel_name(ch) not in lookup]
         if missing:
+            raw.close()
             raise EEGValidationError(
                 f"EDF is missing required canonical EEG channels: {missing}. "
                 f"Detected channels: {candidate_names}."
@@ -300,6 +336,7 @@ def _load_edf_bytes(
         matched_source = [lookup[normalize_channel_name(ch)] for ch in target_channels]
         raw.pick(matched_source)
         raw.reorder_channels(matched_source)
+        raw.load_data()
 
         target_fs = float(settings.sampling_rate_hz)
         if abs(float(raw.info["sfreq"]) - target_fs) > 1e-3:

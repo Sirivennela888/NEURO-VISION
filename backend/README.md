@@ -209,7 +209,19 @@ export async function getFeatureActions(className) {
 
 ---
 
-## 8. Running Tests
+## 8. Render Free (512 MB RAM) Deployment & Ephemeral SQLite Note
+
+A ready-to-use Render Blueprint is provided at [`render.yaml`](../render.yaml) together with [`backend/requirements-render.txt`](requirements-render.txt):
+
+- **Root Directory:** `.` (repository root so `models/eeg_conformer_7class.pt` is resolved cleanly)
+- **Build Command (CPU-only PyTorch):** `pip install --upgrade pip && pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.2,<3.0" && pip install --no-cache-dir -r backend/requirements-render.txt`
+- **Start Command (Single Worker):** `uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1`
+- **Memory Guardrails (`LOW_MEMORY_MODE=true`):** Caps uploads to `MAX_UPLOAD_MB=10` (all small `.edf`/`.csv` files supported) and `MAX_MAT_UPLOAD_MB=8` so large `40+ MB` multi-trial `.mat` files return a clear HTTP `413` error instead of triggering a 512 MB OOM crash.
+- **SQLite Ephemeral Storage Limitation:** Render Free containers do not provide persistent disk across sleep/restarts/redeploys. `HISTORY_DB_PATH=/tmp/neurovision_prediction_history.db` persists prediction history cleanly while the container stays awake, **but resets to empty when Render Free sleeps or redeploys**. Use a Render Persistent Disk or external database if permanent cloud history retention is required.
+
+---
+
+## 9. Running Tests
 
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pytest backend\tests -v

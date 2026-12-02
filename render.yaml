@@ -1,0 +1,42 @@
+# Render Blueprint for NEURO-VISION FastAPI Backend (Render Free 512 MB RAM).
+# Note: SQLite prediction history (HISTORY_DB_PATH) is stored on ephemeral container
+# storage on Render Free and resets whenever the instance sleeps, restarts, or redeploys.
+services:
+  - type: web
+    name: neuro-vision-backend
+    runtime: python
+    plan: free
+    rootDir: .
+    buildCommand: >-
+      pip install --upgrade pip &&
+      pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.2,<3.0" &&
+      pip install --no-cache-dir -r backend/requirements-render.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: TORCH_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: LOW_MEMORY_MODE
+        value: "true"
+      - key: MAX_UPLOAD_MB
+        value: "10"
+      - key: MAX_MAT_UPLOAD_MB
+        value: "8"
+      - key: MODEL_PATH
+        value: "models/eeg_conformer_7class.pt"
+      - key: HISTORY_DB_PATH
+        value: "/tmp/neurovision_prediction_history.db"
+      - key: ALLOWED_ORIGINS
+        value: "http://localhost:5173,http://127.0.0.1:5173"

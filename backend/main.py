@@ -1,10 +1,12 @@
 """FastAPI application entrypoint for NEURO-VISION backend."""
 
+import gc
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
+import torch
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -37,12 +39,16 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+        if application.state.settings.torch_num_threads >= 1:
+            torch.set_num_threads(int(application.state.settings.torch_num_threads))
         application.state.model_manager.load(
             model_path=application.state.settings.resolved_model_path(),
             default_channels=application.state.settings.expected_channels,
             default_samples=application.state.settings.expected_samples,
             default_sampling_rate=application.state.settings.sampling_rate_hz,
         )
+        if application.state.settings.low_memory_mode:
+            gc.collect()
         yield
 
     application = FastAPI(
