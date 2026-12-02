@@ -11,7 +11,7 @@ from ..schemas import (
     PredictionResponse,
 )
 from ..services.eeg_service import extract_eeg_from_upload
-from ..services.prediction_service import run_eeg_prediction
+from ..services.prediction_service import run_eeg_prediction, run_eeg_trials_prediction
 
 router = APIRouter(tags=["Prediction"])
 
@@ -66,15 +66,54 @@ def predict_eeg(payload: EEGPredictRequest, request: Request) -> PredictionRespo
 async def predict_eeg_file(
     request: Request, file: UploadFile = File(...)
 ) -> PredictionResponse:
-    """Extract EEG signals from an uploaded file and run the prediction pipeline."""
+    """Extract event-locked EEG trials from an uploaded file and run 7-class inference."""
     settings = request.app.state.settings
     model_manager = request.app.state.model_manager
+    bundle = model_manager.bundle
+    target_channels = bundle.channel_names if bundle else None
 
-    extracted = await extract_eeg_from_upload(file, settings)
-    return run_eeg_prediction(
-        eeg_data=extracted.data,
+    extracted = await (
+        extract_eeg_from_upload(file, settings, target_channels=target_channels)
+        if target_channels is not None
+        else extract_eeg_from_upload(file, settings)
+    )
+    response = run_eeg_trials_prediction(
+        trials=extracted.trials,
         model_manager=model_manager,
         settings=settings,
         source_sampling_rate=extracted.sampling_rate_hz,
         apply_bandpass=True,
+        trial_metadata=extracted.trial_metadata,
+        channels_aligned=extracted.channels_aligned,
+        detected_events=extracted.detected_events,
+        filename=extracted.filename,
     )
+
+    history_store = getattr(request.app.state, "history_store", None)
+    if (
+        history_store is not None
+        and response.success
+        and response.status == "real_prediction"
+    ):
+        history_id, created_at = history_store.save_prediction(
+            filename=extracted.filename,
+            predicted_class=response.predicted_class,
+            confidence=response.confidence,
+            probabilities=response.probabilities,
+            num_trials=response.num_trials,
+            model=response.model,
+            status=response.status,
+            channels_aligned=response.channels_aligned or [],
+            processing_summary=response.processing_summary or {},
+            waveform_preview=(
+                response.waveform_preview.model_dump()
+                if response.waveform_preview is not None
+                else None
+            ),
+            trial_results=[item.model_dump() for item in response.trial_results],
+        )
+        response = response.model_copy(
+            update={"history_id": history_id, "created_at": created_at}
+        )
+
+    return response

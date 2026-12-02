@@ -14,7 +14,7 @@ import torch
 from fastapi.testclient import TestClient
 from scipy.io import savemat
 
-from backend.config import SEVEN_CLASS_LABELS, Settings
+from backend.config import CANONICAL_CHANNELS, SEVEN_CLASS_LABELS, Settings
 from backend.main import create_app
 from backend.model_loader import EEGConformerLite
 from backend.preprocessing import EEGValidationError, validate_and_preprocess_eeg
@@ -39,6 +39,7 @@ def _save_temp_7class_checkpoint(path: Path) -> Path:
             "n_classes": 7,
             "sampling_rate": 128,
             "class_names": list(SEVEN_CLASS_LABELS),
+            "channel_names": list(CANONICAL_CHANNELS),
             "scaler_mean": np.zeros(22, dtype=np.float32),
             "scaler_scale": np.ones(22, dtype=np.float32),
             "best_epoch": 1,
@@ -150,7 +151,12 @@ def test_real_7class_prediction_and_invalid_inputs(tmp_path: Path) -> None:
 
 def test_file_upload_validation_and_file_prediction(tmp_path: Path) -> None:
     ckpt_7 = _save_temp_7class_checkpoint(tmp_path / "eeg_conformer_7class.pt")
-    app = create_app(Settings(model_path=str(ckpt_7)))
+    app = create_app(
+        Settings(
+            model_path=str(ckpt_7),
+            history_db_path=str(tmp_path / "hist_upload.db"),
+        )
+    )
 
     with TestClient(app) as client:
         # 1. Unsupported extension
@@ -303,3 +309,175 @@ def test_nan_and_inf_rejected_by_preprocessing() -> None:
         raise AssertionError("Expected EEGValidationError for Inf input")
     except EEGValidationError as exc:
         assert "infinite" in str(exc).lower()
+
+
+def test_edf_channel_reordering_and_t0_exclusion(tmp_path: Path) -> None:
+    ckpt_7 = _save_temp_7class_checkpoint(tmp_path / "eeg_conformer_7class.pt")
+    app = create_app(
+        Settings(
+            model_path=str(ckpt_7),
+            history_db_path=str(tmp_path / "hist_edf.db"),
+        )
+    )
+
+    # Build a synthetic EDF with reversed canonical channels + extra EOG channel + T0/T1/T2 events
+    shuffled_channels = list(reversed(CANONICAL_CHANNELS)) + ["EOG1"]
+    info = mne.create_info(
+        ch_names=shuffled_channels,
+        sfreq=160.0,
+        ch_types=["eeg"] * 22 + ["eog"],
+    )
+    rng = np.random.default_rng(12)
+    raw = mne.io.RawArray(rng.standard_normal((23, 160 * 18)) * 2e-5, info, verbose=False)
+    annotations = mne.Annotations(
+        onset=[1.0, 6.0, 12.0],
+        duration=[4.0, 4.0, 4.0],
+        description=["T0", "T1", "T2"],
+    )
+    raw.set_annotations(annotations)
+    edf_path = tmp_path / "shuffled_S001R04.edf"
+    mne.export.export_raw(edf_path, raw, fmt="edf", overwrite=True, verbose=False)
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/predict/file",
+            files={"file": ("S001R04.edf", edf_path.read_bytes(), "application/octet-stream")},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["success"] is True
+        assert body["num_trials"] == 2  # T0 rest excluded; only T1 and T2 extracted
+        assert body["channels_aligned"] == list(CANONICAL_CHANNELS)
+        assert len(body["trial_results"]) == 2
+        assert all("T0" not in (t["event_code"] or "") for t in body["trial_results"])
+
+    # Missing required canonical channels should fail with 422
+    bad_info = mne.create_info(ch_names=[f"CH{i}" for i in range(22)], sfreq=160.0, ch_types="eeg")
+    bad_raw = mne.io.RawArray(rng.standard_normal((22, 160 * 10)) * 2e-5, bad_info, verbose=False)
+    bad_raw.set_annotations(mne.Annotations(onset=[1.0], duration=[4.0], description=["T1"]))
+    bad_edf = tmp_path / "missing_ch.edf"
+    mne.export.export_raw(bad_edf, bad_raw, fmt="edf", overwrite=True, verbose=False)
+
+    with TestClient(app) as client:
+        bad_resp = client.post(
+            "/predict/file",
+            files={"file": ("missing_ch.edf", bad_edf.read_bytes(), "application/octet-stream")},
+        )
+        assert bad_resp.status_code == 422
+        assert "Missing" in bad_resp.json()["detail"] or "missing" in bad_resp.json()["detail"].lower()
+
+    # Rest-only EDF (only T0) should fail with 422 rather than predicting on rest
+    rest_raw = mne.io.RawArray(rng.standard_normal((23, 160 * 10)) * 2e-5, info, verbose=False)
+    rest_raw.set_annotations(mne.Annotations(onset=[1.0], duration=[4.0], description=["T0"]))
+    rest_edf = tmp_path / "rest_only.edf"
+    mne.export.export_raw(rest_edf, rest_raw, fmt="edf", overwrite=True, verbose=False)
+
+    with TestClient(app) as client:
+        rest_resp = client.post(
+            "/predict/file",
+            files={"file": ("rest_only.edf", rest_edf.read_bytes(), "application/octet-stream")},
+        )
+        assert rest_resp.status_code == 422
+
+
+def test_real_checkpoint_and_real_datasets_if_available(tmp_path: Path) -> None:
+    real_ckpt = Path(__file__).resolve().parents[2] / "models" / "eeg_conformer_7class.pt"
+    s047_edf = Path(
+        r"C:\Users\Hp\mne_data\PhysioNet_EEGMMIDB\MNE-eegbci-data\files\eegmmidb\1.0.0\S047\S047R04.edf"
+    )
+    if not real_ckpt.exists() or not s047_edf.exists():
+        return
+
+    app = create_app(
+        Settings(
+            model_path=str(real_ckpt),
+            history_db_path=str(tmp_path / "hist_real.db"),
+        )
+    )
+    with TestClient(app) as client:
+        status = client.get("/model/status").json()
+        assert status["model_loaded"] is True
+        assert status["num_classes"] == 7
+        assert status["supported_classes"] == list(SEVEN_CLASS_LABELS)
+
+        resp = client.post(
+            "/predict/file",
+            files={"file": ("S047R04.edf", s047_edf.read_bytes(), "application/octet-stream")},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "real_prediction"
+        assert body["num_trials"] >= 10
+        assert body["predicted_class"] in SEVEN_CLASS_LABELS
+        assert body["channels_aligned"] == list(CANONICAL_CHANNELS)
+        assert body["waveform_preview"] is not None
+        assert body["waveform_preview"]["channels"] == ["FZ", "C3", "CZ", "C4"]
+        assert len(body["waveform_preview"]["traces"]["C3"]) == 512
+        assert len(body["trial_results"]) == body["num_trials"]
+
+
+def test_waveform_preview_and_persistent_history(tmp_path: Path) -> None:
+    ckpt_7 = _save_temp_7class_checkpoint(tmp_path / "eeg_conformer_7class.pt")
+    db_path = tmp_path / "prediction_history.db"
+    cfg = Settings(model_path=str(ckpt_7), history_db_path=str(db_path))
+
+    info = mne.create_info(ch_names=list(CANONICAL_CHANNELS), sfreq=160.0, ch_types="eeg")
+    rng = np.random.default_rng(77)
+    raw = mne.io.RawArray(rng.standard_normal((22, 160 * 14)) * 2e-5, info, verbose=False)
+    raw.set_annotations(
+        mne.Annotations(onset=[1.0, 6.0], duration=[4.0, 4.0], description=["T1", "T2"])
+    )
+    edf_path = tmp_path / "history_sample.edf"
+    mne.export.export_raw(edf_path, raw, fmt="edf", overwrite=True, verbose=False)
+
+    app1 = create_app(cfg)
+    with TestClient(app1) as client:
+        # Failed prediction must never be saved
+        fail_resp = client.post(
+            "/predict/file",
+            files={"file": ("bad.csv", b"1,2,3\n4,5,6\n", "text/csv")},
+        )
+        assert fail_resp.status_code == 422
+        assert client.get("/history").json()["count"] == 0
+
+        # Valid prediction creates persisted record with waveform preview
+        ok_resp = client.post(
+            "/predict/file",
+            files={"file": ("history_sample.edf", edf_path.read_bytes(), "application/octet-stream")},
+        )
+        assert ok_resp.status_code == 200
+        ok_body = ok_resp.json()
+        assert ok_body["history_id"] is not None
+        assert ok_body["created_at"] is not None
+        assert ok_body["waveform_preview"]["channels"] == ["FZ", "C3", "CZ", "C4"]
+        assert ok_body["waveform_preview"]["unit"] == "uV"
+        assert len(ok_body["waveform_preview"]["traces"]["FZ"]) == 512
+        first_id = ok_body["history_id"]
+
+    # Simulate backend restart with a brand new FastAPI instance pointing at same DB
+    app2 = create_app(cfg)
+    with TestClient(app2) as client:
+        hist_list = client.get("/history").json()
+        assert hist_list["count"] == 1
+        assert hist_list["items"][0]["id"] == first_id
+        assert hist_list["items"][0]["filename"] == "history_sample.edf"
+        assert hist_list["items"][0]["status"] == "real_prediction"
+
+        detail = client.get(f"/history/{first_id}").json()
+        assert detail["predicted_class"] == ok_body["predicted_class"]
+        assert detail["waveform_preview"]["traces"]["C3"] == ok_body["waveform_preview"]["traces"]["C3"]
+        assert len(detail["trial_results"]) == 2
+
+        # Missing item -> 404
+        assert client.get("/history/99999").status_code == 404
+
+        # Clear without explicit confirm=true must fail with 400 and leave records intact
+        unconfirmed = client.delete("/history")
+        assert unconfirmed.status_code == 400
+        assert client.get("/history").json()["count"] == 1
+
+        # Clear with explicit confirm=true succeeds
+        confirmed = client.delete("/history?confirm=true")
+        assert confirmed.status_code == 200
+        assert confirmed.json()["deleted_count"] == 1
+        assert client.get("/history").json()["count"] == 0

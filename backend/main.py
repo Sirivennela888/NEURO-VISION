@@ -15,15 +15,17 @@ if __package__ in (None, ""):
     from backend.config import SEVEN_CLASS_LABELS, Settings
     from backend.model_loader import ModelManager
     from backend.preprocessing import EEGValidationError
-    from backend.routes import features, health, prediction, upload
+    from backend.routes import features, health, history, prediction, upload
     from backend.services.eeg_service import FileTooLargeError, UnsupportedFileError
+    from backend.services.history_service import PredictionHistoryStore
     from backend.services.prediction_service import ModelNotReadyError
 else:
     from .config import SEVEN_CLASS_LABELS, Settings
     from .model_loader import ModelManager
     from .preprocessing import EEGValidationError
-    from .routes import features, health, prediction, upload
+    from .routes import features, health, history, prediction, upload
     from .services.eeg_service import FileTooLargeError, UnsupportedFileError
+    from .services.history_service import PredictionHistoryStore
     from .services.prediction_service import ModelNotReadyError
 
 
@@ -31,6 +33,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     """Create and configure the NEURO-VISION FastAPI application."""
     runtime_settings = settings or Settings()
     model_manager = ModelManager(expected_classes=SEVEN_CLASS_LABELS)
+    history_store = PredictionHistoryStore(runtime_settings.resolved_history_db_path())
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -54,6 +57,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     application.state.settings = runtime_settings
     application.state.model_manager = model_manager
+    application.state.history_store = history_store
 
     application.add_middleware(
         CORSMiddleware,
@@ -121,6 +125,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "predict": "/predict",
                 "upload_eeg": "/upload-eeg",
                 "predict_file": "/predict/file",
+                "history": "/history",
                 "features": "/features/{class_name}",
                 "docs": "/docs",
             },
@@ -129,6 +134,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     application.include_router(health.router)
     application.include_router(prediction.router)
     application.include_router(upload.router)
+    application.include_router(history.router)
     application.include_router(features.router)
 
     return application

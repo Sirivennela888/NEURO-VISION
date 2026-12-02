@@ -59,6 +59,27 @@ class EEGPredictRequest(BaseModel):
     )
 
 
+class WaveformPreview(BaseModel):
+    """Real EEG waveform preview traces (in microvolts, 4-40 Hz) from the uploaded recording."""
+
+    channels: List[str]
+    sampling_rate_hz: int
+    duration_sec: float
+    unit: str = "uV"
+    traces: Dict[str, List[float]]
+
+
+class TrialPrediction(BaseModel):
+    """Per-trial 7-class EEG Conformer prediction."""
+
+    trial_index: int
+    event_code: Optional[str] = None
+    onset_sec: Optional[float] = None
+    predicted_class: str
+    confidence: float
+    probabilities: Dict[str, float]
+
+
 class PredictionResponse(BaseModel):
     """Standardized 7-class prediction response."""
 
@@ -68,6 +89,52 @@ class PredictionResponse(BaseModel):
     probabilities: Dict[str, float]
     model: str
     status: str
+    num_trials: int = 1
+    trial_results: List[TrialPrediction] = Field(default_factory=list)
+    channels_aligned: Optional[List[str]] = None
+    processing_summary: Optional[Dict[str, Any]] = None
+    waveform_preview: Optional[WaveformPreview] = None
+    history_id: Optional[int] = None
+    created_at: Optional[str] = None
+
+
+class HistoryEntrySummary(BaseModel):
+    """Summary of a persisted real EEG prediction record."""
+
+    id: int
+    created_at: str
+    filename: str
+    predicted_class: str
+    confidence: float
+    probabilities: Dict[str, float]
+    num_trials: int
+    model: str
+    status: str
+
+
+class HistoryEntryDetail(HistoryEntrySummary):
+    """Full persisted EEG prediction record including waveform and trial breakdown."""
+
+    channels_aligned: List[str] = Field(default_factory=list)
+    processing_summary: Dict[str, Any] = Field(default_factory=dict)
+    waveform_preview: Optional[WaveformPreview] = None
+    trial_results: List[TrialPrediction] = Field(default_factory=list)
+
+
+class HistoryListResponse(BaseModel):
+    """List of persisted EEG prediction records."""
+
+    success: bool = True
+    count: int
+    items: List[HistoryEntrySummary]
+
+
+class ClearHistoryResponse(BaseModel):
+    """Result of clearing persisted prediction history."""
+
+    success: bool = True
+    deleted_count: int
+    message: str
 
 
 class UploadEEGResponse(BaseModel):
@@ -81,6 +148,9 @@ class UploadEEGResponse(BaseModel):
     sampling_rate_hz: float
     channels_detected: int
     samples_extracted: int
+    trials_extracted: int = 1
+    channels_aligned: Optional[List[str]] = None
+    detected_events: Dict[str, int] = Field(default_factory=dict)
     preview_stats: Dict[str, float]
     message: str
 

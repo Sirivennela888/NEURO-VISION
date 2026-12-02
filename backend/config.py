@@ -18,6 +18,15 @@ SEVEN_CLASS_LABELS: Tuple[str, ...] = (
     "Tongue",
 )
 
+CANONICAL_CHANNELS: Tuple[str, ...] = (
+    "FZ", "FC3", "FC1", "FCZ", "FC2", "FC4",
+    "C5", "C3", "C1", "CZ", "C2", "C4", "C6",
+    "CP3", "CP1", "CPZ", "CP2", "CP4",
+    "P1", "PZ", "P2", "POZ",
+)
+
+TRIAL_DURATION_SEC: float = 4.0
+
 SUPPORTED_EEG_EXTENSIONS: Tuple[str, ...] = (".edf", ".mat", ".csv", ".fif")
 
 
@@ -36,6 +45,7 @@ class Settings(BaseSettings):
     port: int = 8000
 
     model_path: str = Field(default="models/eeg_conformer_7class.pt")
+    history_db_path: str = Field(default="backend/data/prediction_history.db")
 
     expected_channels: int = 22
     expected_samples: int = 512
@@ -43,7 +53,7 @@ class Settings(BaseSettings):
     bandpass_low_hz: float = 4.0
     bandpass_high_hz: float = 40.0
 
-    max_upload_mb: int = 25
+    max_upload_mb: int = 64
     allowed_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
     )
@@ -51,6 +61,13 @@ class Settings(BaseSettings):
     def resolved_model_path(self) -> Path:
         """Resolve MODEL_PATH relative to the repository root when not absolute."""
         candidate = Path(self.model_path)
+        if candidate.is_absolute():
+            return candidate
+        return (REPO_ROOT / candidate).resolve()
+
+    def resolved_history_db_path(self) -> Path:
+        """Resolve HISTORY_DB_PATH relative to the repository root when not absolute."""
+        candidate = Path(self.history_db_path)
         if candidate.is_absolute():
             return candidate
         return (REPO_ROOT / candidate).resolve()

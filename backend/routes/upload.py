@@ -15,7 +15,12 @@ async def upload_eeg(
 ) -> UploadEEGResponse:
     """Validate an uploaded EEG recording (.edf, .mat, .csv, .fif) and extract shape metadata."""
     settings = request.app.state.settings
-    extracted = await extract_eeg_from_upload(file, settings)
+    bundle = request.app.state.model_manager.bundle
+    extracted = (
+        await extract_eeg_from_upload(file, settings, target_channels=bundle.channel_names)
+        if bundle is not None
+        else await extract_eeg_from_upload(file, settings)
+    )
 
     return UploadEEGResponse(
         success=True,
@@ -26,6 +31,9 @@ async def upload_eeg(
         sampling_rate_hz=extracted.sampling_rate_hz,
         channels_detected=extracted.channels_detected,
         samples_extracted=extracted.samples_extracted,
+        trials_extracted=extracted.trials_extracted,
+        channels_aligned=extracted.channels_aligned,
+        detected_events=extracted.detected_events,
         preview_stats={
             "mean": round(float(np.mean(extracted.data)), 6),
             "std": round(float(np.std(extracted.data)), 6),
