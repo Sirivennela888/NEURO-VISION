@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BrainCircuit, User, Lock, ArrowRight } from "lucide-react";
+import { startDemoSession } from "../utils/demoSession";
 import "./Login.css";
 
 function Signup() {
@@ -13,7 +14,8 @@ function Signup() {
   const handleSignup = (e) => {
     e.preventDefault();
 
-    if (name && userId && password) {
+    if (name.trim() && userId.trim() && password.trim()) {
+      startDemoSession(userId);
       navigate("/dashboard");
     }
   };
@@ -34,10 +36,17 @@ function Signup() {
 
         <div className="login-divider"></div>
 
+        <span className="demo-access-badge">DEMO ACCESS · DEMO MODE ONLY</span>
+
         <h2>Create Account</h2>
 
         <p className="login-description">
           Join us and explore intelligent assistive technology.
+        </p>
+
+        <p className="demo-access-note">
+          Demo Mode is not real account security. No accounts, passwords, or personal
+          details are persisted.
         </p>
 
         <form onSubmit={handleSignup}>
