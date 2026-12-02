@@ -55,6 +55,13 @@ function WheelchairAssistance({
   const [manualOverride, setManualOverride] = useState(null);
   const [safetyBlock, setSafetyBlock] = useState(null);
   const [arenaResetKey, setArenaResetKey] = useState(0);
+  const [predictionOrigin, setPredictionOrigin] = useState(() =>
+    initialPrediction?.status === "real_prediction"
+      ? "Live EEG Model"
+      : initialPrediction
+      ? "EEG Results (Demo)"
+      : "Demo EEG Stream"
+  );
   const [selectedTrialMeta, setSelectedTrialMeta] = useState(() => ({
     trialCode: initialPrediction
       ? "Uploaded EEG Pipeline"
@@ -122,11 +129,7 @@ function WheelchairAssistance({
     ? "Manual Control"
     : externalPrediction
     ? "Live EEG Model"
-    : initialPrediction?.status === "real_prediction"
-    ? "Live EEG Model"
-    : initialPrediction
-    ? "EEG Results (Demo)"
-    : "Demo EEG Stream";
+    : predictionOrigin;
 
   useEffect(() => {
     onCommandChange?.({
@@ -157,6 +160,7 @@ function WheelchairAssistance({
       setRecentRawCommands(result.nextRecentRawCommands);
       setManualOverride(null);
       setSafetyBlock(null);
+      setPredictionOrigin(sourceLabel);
       setLocalPrediction(normalized);
       setSelectedTrialMeta({
         trialCode: rawPreset.trialCode || sourceLabel,
@@ -257,6 +261,7 @@ function WheelchairAssistance({
     setSafetyBlock(null);
     setIsSimRunning(true);
     setArenaResetKey((k) => k + 1);
+    setPredictionOrigin("Demo EEG Stream");
     const safePreset = createInitialPrediction(null);
     setLocalPrediction(safePreset);
     setSelectedTrialMeta({
